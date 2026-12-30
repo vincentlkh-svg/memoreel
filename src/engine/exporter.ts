@@ -392,9 +392,6 @@ export async function exportProjectToMp4(
                   : cell.sourceDuration;
             await seekOne(cell.assetId, tStart, tEnd);
           }
-          if (!clipItem.collageCells[0] && clipItem.type === 'video') {
-            await seekOne(clipItem.assetId, clipItem.trimStart, clipItem.trimEnd);
-          }
         } else if (clipItem.type === 'video') {
           await seekOne(clipItem.assetId, clipItem.trimStart, clipItem.trimEnd);
         }

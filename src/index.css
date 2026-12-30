@@ -2265,6 +2265,44 @@ button:disabled {
   transform: scale(1.1);
 }
 
+.collage-slot-tile[draggable="true"] {
+  cursor: grab;
+}
+
+.collage-slot-tile[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.collage-slot-tile.swap-source {
+  border-color: var(--warm);
+  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.25);
+}
+
+.collage-slot-tile.swap-target {
+  border-style: dashed;
+  border-color: var(--accent);
+}
+
+.collage-slot-tile.drop-target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.28);
+  transform: scale(1.03);
+}
+
+.collage-swap-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 500;
+}
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1060px) {
   .studio-workspace {

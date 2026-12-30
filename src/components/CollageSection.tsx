@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   Clock,
   Columns2,
   Columns3,
@@ -69,6 +70,24 @@ function getBgLabel(preset?: BackgroundPreset): string {
   return BACKGROUND_PRESETS.find((b) => b.id === (preset ?? 'warm-paper'))?.label ?? '米白相紙';
 }
 
+const KB_CYCLE: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
+
+function pickDefaultCellKenBurns(
+  prev: CollageCell | null | undefined,
+  nextMediaType: 'image' | 'video',
+  slotIndex: number
+): CollageCell['kenBurns'] {
+  if (nextMediaType === 'video') {
+    return prev?.mediaType === 'video' ? prev.kenBurns : 'none';
+  }
+  // Photo cell: if replacing an empty cell or a video cell (whose kenBurns defaulted to 'none'),
+  // always assign an active Ken Burns motion so the photo never stays frozen.
+  if (!prev || prev.mediaType === 'video' || prev.kenBurns === 'none') {
+    return KB_CYCLE[slotIndex % KB_CYCLE.length];
+  }
+  return prev.kenBurns;
+}
+
 export const CollageSection: React.FC<CollageSectionProps> = ({
   clip,
   allClips,
@@ -81,6 +100,9 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const cellCount = getCollageCellCount(layout);
   const [activeCellIdx, setActiveCellIdx] = useState(0);
   const [showPicker, setShowPicker] = useState(false);
+  const [swapSourceIdx, setSwapSourceIdx] = useState<number | null>(null);
+  const [dragCellIdx, setDragCellIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const [resolvedDurations, setResolvedDurations] = useState<Record<string, number>>({});
 
   const [openCellPhotoBg, setOpenCellPhotoBg] = useState(true);
@@ -92,7 +114,8 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   useEffect(() => {
     if (activeCellIdx >= cellCount) setActiveCellIdx(0);
-  }, [cellCount, activeCellIdx]);
+    setSwapSourceIdx(null);
+  }, [cellCount, activeCellIdx, clip.id]);
 
   // All photos AND videos in this project available for 1-click collage placement
   const projectMediaAssets = React.useMemo(() => {
@@ -128,9 +151,12 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   }, [allClips]);
 
   const ensureCellsArray = (c: ClipItem, targetCount: number): Array<CollageCell | null> => {
+    const hasExplicitCells = Array.isArray(c.collageCells);
     const existing = c.collageCells ? [...c.collageCells] : [];
     return Array.from({ length: targetCount }, (_, i) => {
-      if (existing[i]) return existing[i];
+      if (hasExplicitCells) {
+        return existing[i] ?? null;
+      }
       if (i === 0) {
         const vidDur = c.type === 'video' ? (c.sourceDuration ?? c.duration) : undefined;
         return {
@@ -181,6 +207,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
       };
     });
     setActiveCellIdx(0);
+    setSwapSourceIdx(null);
   };
 
   const updateCell = (idx: number, updater: (cell: CollageCell | null) => CollageCell | null) => {
@@ -189,6 +216,54 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
       cells[idx] = updater(cells[idx]);
       return { ...c, collageCells: cells };
     });
+  };
+
+  const handleSwapCells = (fromIdx: number, toIdx: number) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= cellCount || toIdx >= cellCount) {
+      return;
+    }
+    onUpdateClip((c) => {
+      const cells = ensureCellsArray(c, cellCount).map((cell, i) => {
+        if (!cell) return null;
+        const isPrimaryVid = i === 0 && cell.assetId === c.assetId && c.type === 'video';
+        if (isPrimaryVid) {
+          return {
+            ...cell,
+            mediaType: 'video' as const,
+            sourceDuration: cell.sourceDuration ?? c.sourceDuration ?? c.duration,
+            trimStart: cell.trimStart ?? c.trimStart,
+            trimEnd: cell.trimEnd ?? c.trimEnd,
+            muted: c.muted,
+            volume: c.volume,
+          };
+        }
+        return {
+          ...cell,
+          mediaType: cell.mediaType ?? (i === 0 && cell.assetId === c.assetId ? c.type : 'image'),
+        };
+      });
+
+      const tmp = cells[fromIdx];
+      cells[fromIdx] = cells[toIdx];
+      cells[toIdx] = tmp;
+
+      // If the primary video landed back in cell 0, keep clip-level mute/trim synced
+      const newCell0 = cells[0];
+      if (newCell0 && newCell0.assetId === c.assetId && c.type === 'video') {
+        return {
+          ...c,
+          muted: newCell0.muted ?? c.muted,
+          volume: newCell0.volume ?? c.volume,
+          trimStart: newCell0.trimStart ?? c.trimStart,
+          trimEnd: newCell0.trimEnd ?? c.trimEnd,
+          collageCells: cells,
+        };
+      }
+      return { ...c, collageCells: cells };
+    });
+    setActiveCellIdx(toIdx);
+    setSwapSourceIdx(null);
+    setShowPicker(false);
   };
 
   const applyBgToAllCells = (preset: BackgroundPreset) => {
@@ -203,7 +278,6 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   const handleAutoFillFromProject = () => {
     if (projectMediaAssets.length === 0) return;
-    const kbCycle: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
     onUpdateClip((c) => {
       const cells = ensureCellsArray(c, cellCount);
       let cursor = 0;
@@ -215,7 +289,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             assetId: candidate.assetId,
             mediaType: candidate.mediaType,
             name: candidate.name,
-            kenBurns: candidate.mediaType === 'video' ? 'none' : kbCycle[i % kbCycle.length],
+            kenBurns: pickDefaultCellKenBurns(null, candidate.mediaType, i),
             kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
             fitMode: 'cover',
             backgroundPreset: c.backgroundPreset ?? 'warm-paper',
@@ -234,22 +308,20 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const handleUploadIntoCell = async (files: FileList | File[]) => {
     const uploaded = await onUploadCollageMedia(files);
     if (uploaded.length === 0) return;
-    const kbCycle: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
     onUpdateClip((c) => {
       const cells = ensureCellsArray(c, cellCount);
       let slot = activeCellIdx;
       for (const item of uploaded) {
         if (slot >= cellCount) break;
+        const prev = cells[slot];
         cells[slot] = {
           assetId: item.assetId,
           mediaType: item.mediaType,
           name: item.name,
-          kenBurns:
-            cells[slot]?.kenBurns ??
-            (item.mediaType === 'video' ? 'none' : kbCycle[slot % kbCycle.length]),
-          kenBurnsCustom: cells[slot]?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
-          fitMode: cells[slot]?.fitMode ?? 'cover',
-          backgroundPreset: cells[slot]?.backgroundPreset ?? c.backgroundPreset ?? 'warm-paper',
+          kenBurns: pickDefaultCellKenBurns(prev, item.mediaType, slot),
+          kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
+          fitMode: prev?.fitMode ?? 'cover',
+          backgroundPreset: prev?.backgroundPreset ?? c.backgroundPreset ?? 'warm-paper',
           sourceDuration: item.mediaType === 'video' ? item.duration : undefined,
           trimStart: 0,
           trimEnd: item.mediaType === 'video' ? item.duration : undefined,
@@ -487,7 +559,37 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               <ImagePlus size={11} />
               批次上傳相／片
             </button>
+            <button
+              id="btn-collage-swap-mode"
+              type="button"
+              className={`chip-btn ${swapSourceIdx !== null ? 'active' : ''}`}
+              title="點擊兩格即可互換照片／影片位置（亦可直接拖曳格子互換）"
+              onClick={() =>
+                setSwapSourceIdx((prev) => (prev === null ? activeCellIdx : null))
+              }
+            >
+              <ArrowLeftRight size={11} />
+              {swapSourceIdx !== null ? '取消互換' : '互換格子位置'}
+            </button>
           </div>
+
+          {swapSourceIdx !== null ? (
+            <div className="collage-swap-banner" id="panel-collage-swap-banner">
+              <span>請點選另一格，與「第 {swapSourceIdx + 1} 格」互換位置</span>
+              <button
+                type="button"
+                className="chip-btn"
+                style={{ padding: '2px 7px', fontSize: 10.5 }}
+                onClick={() => setSwapSourceIdx(null)}
+              >
+                取消
+              </button>
+            </div>
+          ) : (
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              提示：可直接拖曳下方格子，或按「互換格子位置」對調擺位
+            </div>
+          )}
 
           <div className={`collage-slots-grid ${gridColsClass}`}>
             {cells.map((cell, idx) => {
@@ -495,19 +597,67 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               const isVid =
                 cell?.mediaType === 'video' ||
                 (idx === 0 && cell?.assetId === clip.assetId && clip.type === 'video');
+              const isSwapSource = swapSourceIdx === idx;
+              const isSwapTarget = swapSourceIdx !== null && swapSourceIdx !== idx;
+              const isDropTarget = dragCellIdx !== null && dragOverIdx === idx && dragCellIdx !== idx;
               return (
                 <button
                   key={idx}
                   id={`btn-collage-cell-${idx}`}
                   type="button"
-                  className={`collage-slot-tile ${activeCellIdx === idx ? 'active' : ''}`}
+                  draggable
+                  className={`collage-slot-tile ${
+                    activeCellIdx === idx && swapSourceIdx === null ? 'active' : ''
+                  } ${isSwapSource ? 'swap-source' : ''} ${
+                    isSwapTarget ? 'swap-target' : ''
+                  } ${isDropTarget ? 'drop-target' : ''}`}
+                  title={
+                    isSwapTarget
+                      ? `點選與第 ${swapSourceIdx! + 1} 格互換位置`
+                      : `格 ${idx + 1}（可拖曳至其他格互換擺位）`
+                  }
+                  onDragStart={(e) => {
+                    setDragCellIdx(idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(idx));
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverIdx !== idx) setDragOverIdx(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverIdx === idx) setDragOverIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const fromIdx =
+                      dragCellIdx !== null ? dragCellIdx : Number(e.dataTransfer.getData('text/plain'));
+                    if (Number.isInteger(fromIdx) && fromIdx !== idx) {
+                      handleSwapCells(fromIdx, idx);
+                    }
+                    setDragCellIdx(null);
+                    setDragOverIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragCellIdx(null);
+                    setDragOverIdx(null);
+                  }}
                   onClick={() => {
+                    if (swapSourceIdx !== null) {
+                      if (swapSourceIdx === idx) {
+                        setSwapSourceIdx(null);
+                      } else {
+                        handleSwapCells(swapSourceIdx, idx);
+                      }
+                      return;
+                    }
                     setActiveCellIdx(idx);
                     setShowPicker(false);
                   }}
                 >
                   {thumb ? (
-                    <img src={thumb} alt={`格 ${idx + 1}`} />
+                    <img src={thumb} alt={`格 ${idx + 1}`} draggable={false} />
                   ) : (
                     <span className="collage-slot-empty">
                       {isVid ? <Film size={14} /> : <Plus size={14} />}
@@ -554,6 +704,18 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               >
                 從專案揀選
               </button>
+              <button
+                id="btn-cell-swap"
+                type="button"
+                className={`chip-btn ${swapSourceIdx === activeCellIdx ? 'active' : ''}`}
+                title="與其他分割格互換位置"
+                onClick={() =>
+                  setSwapSourceIdx((prev) => (prev === activeCellIdx ? null : activeCellIdx))
+                }
+              >
+                <ArrowLeftRight size={11} />
+                互換位置
+              </button>
               {activeCell && (
                 <button
                   type="button"
@@ -586,8 +748,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                           assetId: a.assetId,
                           mediaType: a.mediaType,
                           name: a.name,
-                          kenBurns:
-                            prev?.kenBurns ?? (a.mediaType === 'video' ? 'none' : 'auto'),
+                          kenBurns: pickDefaultCellKenBurns(prev, a.mediaType, activeCellIdx),
                           kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
                           fitMode: prev?.fitMode ?? 'cover',
                           backgroundPreset:

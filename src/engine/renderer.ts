@@ -116,16 +116,16 @@ function computeKenBurnsFromSpec(
   }
 
   if (kbType === 'zoom-in') {
-    return { scale: 1.0 + 0.12 * progress, focusX: 0, focusY: 0 };
+    return { scale: 1.0 + 0.18 * progress, focusX: 0, focusY: 0 };
   }
   if (kbType === 'zoom-out') {
-    return { scale: 1.12 - 0.12 * progress, focusX: 0, focusY: 0 };
+    return { scale: 1.18 - 0.18 * progress, focusX: 0, focusY: 0 };
   }
   if (kbType === 'pan-left') {
-    return { scale: 1.14, focusX: 0.72 - 1.44 * progress, focusY: 0 };
+    return { scale: 1.22, focusX: 0.92 - 1.84 * progress, focusY: 0 };
   }
   if (kbType === 'pan-right') {
-    return { scale: 1.14, focusX: -0.72 + 1.44 * progress, focusY: 0 };
+    return { scale: 1.22, focusX: -0.92 + 1.84 * progress, focusY: 0 };
   }
   return { scale: 1, focusX: 0, focusY: 0 };
 }
@@ -140,8 +140,19 @@ function computeDrawRect(
   boxH: number,
   kb: KenBurnsTransform
 ) {
-  const drawW = sw * baseScale * kb.scale;
-  const drawH = sh * baseScale * kb.scale;
+  let effectiveScale = kb.scale;
+  // If user configured horizontal/vertical pan (e.g. custom start/end X or Y at 1.0x scale)
+  // while the image matches the box edge tightly, guarantee slight pan headroom so motion never freezes.
+  const wantsPanX = Math.abs(kb.focusX) > 0.01;
+  const wantsPanY = Math.abs(kb.focusY) > 0.01;
+  if (wantsPanX && sw * baseScale * effectiveScale <= boxW * 1.02) {
+    effectiveScale = Math.max(effectiveScale, (boxW * 1.14) / Math.max(1, sw * baseScale));
+  }
+  if (wantsPanY && sh * baseScale * effectiveScale <= boxH * 1.02) {
+    effectiveScale = Math.max(effectiveScale, (boxH * 1.14) / Math.max(1, sh * baseScale));
+  }
+  const drawW = sw * baseScale * effectiveScale;
+  const drawH = sh * baseScale * effectiveScale;
   const maxShiftX = Math.max(0, (drawW - boxW) / 2);
   const maxShiftY = Math.max(0, (drawH - boxH) / 2);
   const dx = boxX + (boxW - drawW) / 2 - kb.focusX * maxShiftX;
@@ -290,17 +301,18 @@ function drawCollageClip(
   for (let i = 0; i < rects.length; i++) {
     const { x: cx, y: cy, w: cellW, h: cellH } = rects[i];
 
-    const cellSpec =
-      clip.collageCells?.[i] ??
-      (i === 0
+    const cellSpec = clip.collageCells
+      ? clip.collageCells[i] ?? null
+      : i === 0
         ? {
             assetId: clip.assetId,
+            mediaType: clip.type,
             kenBurns: clip.kenBurns,
             kenBurnsCustom: clip.kenBurnsCustom,
             fitMode: 'cover' as const,
             backgroundPreset: clip.backgroundPreset ?? 'warm-paper',
           }
-        : null);
+        : null;
 
     const media = cellSpec?.assetId ? resolveDrawable(cellSpec.assetId) : null;
 
@@ -327,8 +339,7 @@ function drawCollageClip(
       ctx.clip();
 
       const { sw, sh } = getDrawableSize(media);
-      const isCellVideo =
-        cellSpec.mediaType === 'video' || media instanceof HTMLVideoElement;
+      const isCellVideo = media instanceof HTMLVideoElement;
       const kb = computeKenBurnsFromSpec(
         cellSpec.kenBurns ?? 'auto',
         cellSpec.kenBurnsCustom,

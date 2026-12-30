@@ -323,9 +323,6 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
               isPrimaryCell ? clip.volume : cell.volume ?? 0.8
             );
           }
-          if (!clip.collageCells[0] && clip.type === 'video') {
-            syncOneVideo(clip.assetId, clip.trimStart, clip.trimEnd, clip.muted, clip.volume);
-          }
         } else if (clip.type === 'video') {
           syncOneVideo(clip.assetId, clip.trimStart, clip.trimEnd, clip.muted, clip.volume);
         }

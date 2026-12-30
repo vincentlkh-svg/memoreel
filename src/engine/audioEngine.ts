@@ -324,48 +324,47 @@ export async function renderMixedAudioOffline(
   for (const slot of layout.slots) {
     const scheduled = new Set<string>();
     const isCollage = Boolean(slot.clip.collageLayout && slot.clip.collageLayout !== 'single');
-    if (slot.clip.type === 'video' && !slot.clip.muted && slot.clip.volume > 0.01) {
-      const cell0 = isCollage ? slot.clip.collageCells?.[0] : undefined;
-      const tStart =
-        cell0 && cell0.assetId === slot.clip.assetId && cell0.trimStart !== undefined
-          ? cell0.trimStart
-          : slot.clip.trimStart;
-      const tEnd =
-        cell0 && cell0.assetId === slot.clip.assetId && cell0.trimEnd !== undefined
-          ? cell0.trimEnd
-          : slot.clip.trimEnd;
+    if (isCollage && slot.clip.collageCells) {
+      for (let i = 0; i < slot.clip.collageCells.length; i++) {
+        const cell = slot.clip.collageCells[i];
+        if (!cell?.assetId) continue;
+        const isPrimary =
+          i === 0 && cell.assetId === slot.clip.assetId && slot.clip.type === 'video';
+        const isVid = cell.mediaType === 'video' || isPrimary;
+        if (!isVid || scheduled.has(cell.assetId)) continue;
+        const muted = isPrimary ? slot.clip.muted : cell.muted !== false;
+        const vol = isPrimary ? slot.clip.volume : cell.volume ?? 0.8;
+        if (muted || vol <= 0.01) continue;
+        const tStart =
+          cell.trimStart !== undefined ? cell.trimStart : isPrimary ? slot.clip.trimStart : 0;
+        const tEnd =
+          cell.trimEnd !== undefined
+            ? cell.trimEnd
+            : isPrimary
+              ? slot.clip.trimEnd
+              : cell.sourceDuration;
+        scheduled.add(cell.assetId);
+        await scheduleVideoAudio(
+          cell.assetId,
+          slot.start,
+          slot.end,
+          slot.duration,
+          tStart,
+          tEnd,
+          vol
+        );
+      }
+    } else if (slot.clip.type === 'video' && !slot.clip.muted && slot.clip.volume > 0.01) {
       scheduled.add(slot.clip.assetId);
       await scheduleVideoAudio(
         slot.clip.assetId,
         slot.start,
         slot.end,
         slot.duration,
-        tStart,
-        tEnd,
+        slot.clip.trimStart,
+        slot.clip.trimEnd,
         slot.clip.volume
       );
-    }
-    if (isCollage && slot.clip.collageCells) {
-      for (const cell of slot.clip.collageCells) {
-        if (
-          cell?.assetId &&
-          cell.mediaType === 'video' &&
-          cell.muted === false &&
-          (cell.volume ?? 0.8) > 0.01 &&
-          !scheduled.has(cell.assetId)
-        ) {
-          scheduled.add(cell.assetId);
-          await scheduleVideoAudio(
-            cell.assetId,
-            slot.start,
-            slot.end,
-            slot.duration,
-            cell.trimStart ?? 0,
-            cell.trimEnd ?? cell.sourceDuration,
-            cell.volume ?? 0.8
-          );
-        }
-      }
     }
   }
 
