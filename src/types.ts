@@ -30,6 +30,15 @@ export type CollageLayout =
 
 export type CollageBgMode = 'preset' | 'blur';
 
+export type CropAspectPreset = 'original' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16';
+
+export interface MediaCropConfig {
+  aspect: CropAspectPreset; // Target proportion ('original' = full original aspect ratio)
+  zoom: number; // 1.0 .. 2.5 (1 = largest crop of chosen ratio; >1 zooms into a smaller sub-region)
+  x: number; // -100 .. +100 (horizontal focal/crop position)
+  y: number; // -100 .. +100 (vertical focal/crop position)
+}
+
 export interface CollageCell {
   assetId: string;
   mediaType?: 'image' | 'video';
@@ -38,6 +47,7 @@ export interface CollageCell {
   kenBurnsCustom?: KenBurnsCustomConfig;
   fitMode?: 'cover' | 'blur' | 'frame' | 'contain';
   backgroundPreset?: BackgroundPreset;
+  crop?: MediaCropConfig;
   sourceDuration?: number;
   trimStart?: number;
   trimEnd?: number;
@@ -169,6 +179,7 @@ export interface ClipItem {
   trimEnd: number;
   fitMode: FitMode;
   backgroundPreset?: BackgroundPreset;
+  crop?: MediaCropConfig;
   // Multi-photo collage settings
   collageLayout?: CollageLayout;
   collageBgMode?: CollageBgMode;
@@ -555,3 +566,88 @@ export const FILTER_CSS_MAP: Record<ColorFilter, string> = {
   vintage: 'sepia(0.32) contrast(1.08) brightness(0.97) saturate(0.88)',
   bw: 'grayscale(1) contrast(1.12) brightness(1.02)',
 };
+
+export const DEFAULT_MEDIA_CROP: MediaCropConfig = {
+  aspect: 'original',
+  zoom: 1,
+  x: 0,
+  y: 0,
+};
+
+export const CROP_ASPECT_OPTIONS: Array<{ value: CropAspectPreset; label: string }> = [
+  { value: 'original', label: '全張原比例' },
+  { value: '16:9', label: '16:9 橫度' },
+  { value: '4:3', label: '4:3 經典' },
+  { value: '1:1', label: '1:1 正方' },
+  { value: '3:4', label: '3:4 人像' },
+  { value: '9:16', label: '9:16 直度' },
+];
+
+export function getCropAspectRatio(preset: CropAspectPreset, sw: number, sh: number): number {
+  switch (preset) {
+    case '16:9':
+      return 16 / 9;
+    case '4:3':
+      return 4 / 3;
+    case '1:1':
+      return 1;
+    case '3:4':
+      return 3 / 4;
+    case '9:16':
+      return 9 / 16;
+    case 'original':
+    default:
+      return sw / Math.max(1, sh);
+  }
+}
+
+export function isCustomCropActive(crop?: MediaCropConfig): boolean {
+  if (!crop) return false;
+  return (
+    crop.aspect !== 'original' ||
+    Math.abs((crop.zoom ?? 1) - 1) > 0.01 ||
+    Math.abs(crop.x ?? 0) > 0.5 ||
+    Math.abs(crop.y ?? 0) > 0.5
+  );
+}
+
+export function computeSourceCropRect(
+  rawW: number,
+  rawH: number,
+  crop?: MediaCropConfig
+): { sx: number; sy: number; sw: number; sh: number } {
+  const safeW = Math.max(1, rawW);
+  const safeH = Math.max(1, rawH);
+  if (!crop) {
+    return { sx: 0, sy: 0, sw: safeW, sh: safeH };
+  }
+  const targetRatio = getCropAspectRatio(crop.aspect, safeW, safeH);
+  const srcRatio = safeW / safeH;
+
+  let baseW = safeW;
+  let baseH = safeH;
+  if (srcRatio > targetRatio) {
+    baseW = safeH * targetRatio;
+    baseH = safeH;
+  } else {
+    baseW = safeW;
+    baseH = safeW / targetRatio;
+  }
+
+  const zoom = Math.max(1, Math.min(2.5, crop.zoom || 1));
+  const sw = Math.max(1, Math.min(safeW, baseW / zoom));
+  const sh = Math.max(1, Math.min(safeH, baseH / zoom));
+
+  const maxOffsetX = Math.max(0, safeW - sw);
+  const maxOffsetY = Math.max(0, safeH - sh);
+  const normX = (Math.max(-100, Math.min(100, crop.x ?? 0)) + 100) / 200;
+  const normY = (Math.max(-100, Math.min(100, crop.y ?? 0)) + 100) / 200;
+
+  return {
+    sx: normX * maxOffsetX,
+    sy: normY * maxOffsetY,
+    sw,
+    sh,
+  };
+}
+

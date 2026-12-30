@@ -4,6 +4,7 @@ import {
   Clock,
   Columns2,
   Columns3,
+  Crop,
   Film,
   Grid2x2,
   Grid3x3,
@@ -24,11 +25,17 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { BackgroundPreset, ClipItem, CollageCell, CollageLayout } from '../types';
-import { BACKGROUND_PRESETS, DEFAULT_KEN_BURNS_CUSTOM, getCollageCellCount } from '../types';
+import {
+  BACKGROUND_PRESETS,
+  DEFAULT_KEN_BURNS_CUSTOM,
+  getCollageCellCount,
+  isCustomCropActive,
+} from '../types';
 import { getAsset } from '../db/storage';
 import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
 import { KenBurnsEditor, KEN_BURNS_OPTIONS } from './KenBurnsEditor';
+import { MediaCropEditor } from './MediaCropEditor';
 
 export interface UploadedCollageMedia {
   assetId: string;
@@ -106,6 +113,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const [resolvedDurations, setResolvedDurations] = useState<Record<string, number>>({});
 
   const [openCellPhotoBg, setOpenCellPhotoBg] = useState(true);
+  const [openCellCrop, setOpenCellCrop] = useState(false);
   const [openCellKb, setOpenCellKb] = useState(false);
   const [openGapRadius, setOpenGapRadius] = useState(false);
 
@@ -167,6 +175,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: 'cover',
           backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+          crop: c.crop,
           sourceDuration: vidDur,
           trimStart: c.trimStart,
           trimEnd: c.type === 'video' ? c.trimEnd : undefined,
@@ -1024,7 +1033,39 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             )}
           </AccordionSection>
 
-          {/* Sub-Accordion 2: Active Cell Independent Ken Burns */}
+          {/* Sub-Accordion 2: Active Cell Crop Aspect & Region */}
+          {activeCell && (
+            <AccordionSection
+              id="acc-collage-cell-crop"
+              variant="sub"
+              title={`第 ${activeCellIdx + 1} 格・比例裁切與取景`}
+              icon={<Crop size={13} />}
+              summary={
+                !activeCell.crop || !isCustomCropActive(activeCell.crop)
+                  ? '全張'
+                  : `${activeCell.crop.aspect === 'original' ? '原比例' : activeCell.crop.aspect}${
+                      activeCell.crop.zoom > 1.02 ? ` · ${activeCell.crop.zoom.toFixed(1)}x` : ''
+                    }`
+              }
+              isOpen={openCellCrop}
+              onToggle={() => setOpenCellCrop((v) => !v)}
+            >
+              <MediaCropEditor
+                idPrefix={`cell-${activeCellIdx}-crop`}
+                crop={activeCell.crop}
+                fitMode={activeCellFit}
+                thumbUrl={thumbUrls[activeCell.assetId]}
+                thumbAlt={activeCell.name}
+                onChange={(nextCrop) =>
+                  updateCell(activeCellIdx, (prev) =>
+                    prev ? { ...prev, crop: nextCrop } : prev
+                  )
+                }
+              />
+            </AccordionSection>
+          )}
+
+          {/* Sub-Accordion 3: Active Cell Independent Ken Burns */}
           {activeCell && (
             <AccordionSection
               id="acc-collage-cell-kb"

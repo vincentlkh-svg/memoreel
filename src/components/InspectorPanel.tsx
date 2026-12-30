@@ -6,6 +6,7 @@ import {
   ChevronsUpDown,
   Clock,
   Copy,
+  Crop,
   Film,
   Globe,
   Image as ImageIcon,
@@ -36,6 +37,7 @@ import {
   DEFAULT_KEN_BURNS_CUSTOM,
   getActiveCaptionCount,
   getClipDisplayLabel,
+  isCustomCropActive,
 } from '../types';
 import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
@@ -48,6 +50,7 @@ import {
   type UploadedCollageMedia,
 } from './CollageSection';
 import { KenBurnsEditor } from './KenBurnsEditor';
+import { MediaCropEditor } from './MediaCropEditor';
 
 interface InspectorPanelProps {
   selection: SelectionTarget;
@@ -115,6 +118,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
   const [showSingleMediaPicker, setShowSingleMediaPicker] = useState(false);
+  const [openSingleCrop, setOpenSingleCrop] = useState(false);
   const singleReplaceFileRef = useRef<HTMLInputElement>(null);
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     collage: true,
@@ -740,6 +744,37 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
               {!isCollage && (
                 <>
+                  <div style={{ marginTop: 12 }}>
+                    <AccordionSection
+                      id="acc-single-crop"
+                      variant="sub"
+                      title="比例裁切與取景部份"
+                      icon={<Crop size={13} />}
+                      summary={
+                        !clip.crop || !isCustomCropActive(clip.crop)
+                          ? '全張'
+                          : `${clip.crop.aspect === 'original' ? '原比例' : clip.crop.aspect}${
+                              clip.crop.zoom > 1.02 ? ` · ${clip.crop.zoom.toFixed(1)}x` : ''
+                            }`
+                      }
+                      isOpen={openSingleCrop}
+                      onToggle={() => setOpenSingleCrop((v) => !v)}
+                    >
+                      <MediaCropEditor
+                        idPrefix="single-crop"
+                        crop={clip.crop}
+                        fitMode={clip.fitMode}
+                        thumbUrl={thumbUrls[clip.assetId]}
+                        thumbAlt={clip.name}
+                        naturalWidth={clip.width}
+                        naturalHeight={clip.height}
+                        onChange={(nextCrop) =>
+                          onUpdateClip(clip.id, (c) => ({ ...c, crop: nextCrop }))
+                        }
+                      />
+                    </AccordionSection>
+                  </div>
+
                   <div className="field-label" style={{ marginTop: 14 }}>
                     <span>Ken Burns 動態運鏡</span>
                   </div>

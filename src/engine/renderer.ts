@@ -4,8 +4,10 @@ import type {
   ColorFilter,
   KenBurnsCustomConfig,
   KenBurnsType,
+  MediaCropConfig,
 } from '../types';
 import {
+  computeSourceCropRect,
   DEFAULT_KEN_BURNS_CUSTOM,
   FILTER_CSS_MAP,
   getClipCaptions,
@@ -138,7 +140,9 @@ function computeDrawRect(
   boxY: number,
   boxW: number,
   boxH: number,
-  kb: KenBurnsTransform
+  kb: KenBurnsTransform,
+  coverFocusX = 0,
+  coverFocusY = 0
 ) {
   let effectiveScale = kb.scale;
   // If user configured horizontal/vertical pan (e.g. custom start/end X or Y at 1.0x scale)
@@ -155,8 +159,10 @@ function computeDrawRect(
   const drawH = sh * baseScale * effectiveScale;
   const maxShiftX = Math.max(0, (drawW - boxW) / 2);
   const maxShiftY = Math.max(0, (drawH - boxH) / 2);
-  const dx = boxX + (boxW - drawW) / 2 - kb.focusX * maxShiftX;
-  const dy = boxY + (boxH - drawH) / 2 - kb.focusY * maxShiftY;
+  const finalFocusX = clamp(kb.focusX + coverFocusX, -1, 1);
+  const finalFocusY = clamp(kb.focusY + coverFocusY, -1, 1);
+  const dx = boxX + (boxW - drawW) / 2 - finalFocusX * maxShiftX;
+  const dy = boxY + (boxH - drawH) / 2 - finalFocusY * maxShiftY;
   return { dx, dy, drawW, drawH };
 }
 
@@ -165,19 +171,21 @@ function drawBlurredBackdrop(
   media: DrawableMedia | null,
   filterCss: string,
   width: number,
-  height: number
+  height: number,
+  crop?: MediaCropConfig
 ) {
   ctx.fillStyle = '#0F1115';
   ctx.fillRect(0, 0, width, height);
   if (!media) return;
-  const { sw, sh } = getDrawableSize(media);
+  const raw = getDrawableSize(media);
+  const { sx, sy, sw, sh } = computeSourceCropRect(raw.sw, raw.sh, crop);
   const coverScale = Math.max(width / sw, height / sh);
   ctx.save();
   const blurPx = Math.max(16, Math.round(Math.min(width, height) * 0.032));
   ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.12)`.trim();
   const bgW = sw * coverScale * 1.14;
   const bgH = sh * coverScale * 1.14;
-  ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
+  ctx.drawImage(media, sx, sy, sw, sh, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
   ctx.restore();
 }
 
@@ -270,8 +278,16 @@ function drawCollageClip(
 
   ctx.clearRect(0, 0, width, height);
   if (useBlurBg) {
-    const primaryAssetId = clip.collageCells?.[0]?.assetId || clip.assetId;
-    drawBlurredBackdrop(ctx, resolveDrawable(primaryAssetId), filterCss, width, height);
+    const primaryCell = clip.collageCells?.[0];
+    const primaryAssetId = primaryCell?.assetId || clip.assetId;
+    drawBlurredBackdrop(
+      ctx,
+      resolveDrawable(primaryAssetId),
+      filterCss,
+      width,
+      height,
+      primaryCell?.crop ?? clip.crop
+    );
   } else if (preset !== 'transparent') {
     drawPresetBackground(ctx, preset, width, height, localTime);
   }
@@ -311,6 +327,7 @@ function drawCollageClip(
             kenBurnsCustom: clip.kenBurnsCustom,
             fitMode: 'cover' as const,
             backgroundPreset: clip.backgroundPreset ?? 'warm-paper',
+            crop: clip.crop,
           }
         : null;
 
@@ -338,7 +355,12 @@ function drawCollageClip(
       drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
       ctx.clip();
 
-      const { sw, sh } = getDrawableSize(media);
+      const raw = getDrawableSize(media);
+      const { sx, sy, sw, sh } = computeSourceCropRect(raw.sw, raw.sh, cellSpec.crop);
+      const coverFocusX =
+        cellSpec.crop && sw >= raw.sw - 0.5 ? clamp((cellSpec.crop.x ?? 0) / 100, -1, 1) : 0;
+      const coverFocusY =
+        cellSpec.crop && sh >= raw.sh - 0.5 ? clamp((cellSpec.crop.y ?? 0) / 100, -1, 1) : 0;
       const isCellVideo = media instanceof HTMLVideoElement;
       const kb = computeKenBurnsFromSpec(
         cellSpec.kenBurns ?? 'auto',
@@ -355,7 +377,7 @@ function drawCollageClip(
         ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${cellBlurPx}px) brightness(0.74) saturate(1.12)`.trim();
         const bgW = sw * cellCoverScale * 1.15;
         const bgH = sh * cellCoverScale * 1.15;
-        ctx.drawImage(media, cx + (cellW - bgW) / 2, cy + (cellH - bgH) / 2, bgW, bgH);
+        ctx.drawImage(media, sx, sy, sw, sh, cx + (cellW - bgW) / 2, cy + (cellH - bgH) / 2, bgW, bgH);
         ctx.restore();
 
         const containScale = Math.min(cellW / sw, cellH / sh);
@@ -377,11 +399,11 @@ function drawCollageClip(
         ctx.clip();
         ctx.filter = filterCss;
         const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
         ctx.restore();
       } else if (cellFit === 'frame' || cellFit === 'contain') {
         if (isTransparentSubCell) {
-          // Transparent pass-through: show outer collage background directly around uncropped photo!
+          // Transparent pass-through: show outer collage background directly around uncropped/cropped photo!
           const containScale = Math.min(cellW / sw, cellH / sh);
           const fgW = sw * containScale;
           const fgH = sh * containScale;
@@ -402,7 +424,7 @@ function drawCollageClip(
           ctx.clip();
           ctx.filter = filterCss;
           const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
-          ctx.drawImage(media, dx, dy, drawW, drawH);
+          ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
           ctx.restore();
         } else {
           ctx.save();
@@ -435,14 +457,25 @@ function drawCollageClip(
           ctx.clip();
           ctx.filter = filterCss;
           const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
-          ctx.drawImage(media, dx, dy, drawW, drawH);
+          ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
           ctx.restore();
         }
       } else {
         ctx.filter = filterCss;
         const coverScale = Math.max(cellW / sw, cellH / sh);
-        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, cx, cy, cellW, cellH, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
+        const { dx, dy, drawW, drawH } = computeDrawRect(
+          sw,
+          sh,
+          coverScale,
+          cx,
+          cy,
+          cellW,
+          cellH,
+          kb,
+          coverFocusX,
+          coverFocusY
+        );
+        ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
       }
       ctx.restore();
     } else {
@@ -510,13 +543,18 @@ export function drawSingleClipToCanvas(
     }
 
     if (media) {
-      const { sw, sh } = getDrawableSize(media);
+      const raw = getDrawableSize(media);
+      const { sx, sy, sw, sh } = computeSourceCropRect(raw.sw, raw.sh, clip.crop);
+      const coverFocusX =
+        clip.crop && sw >= raw.sw - 0.5 ? clamp((clip.crop.x ?? 0) / 100, -1, 1) : 0;
+      const coverFocusY =
+        clip.crop && sh >= raw.sh - 0.5 ? clamp((clip.crop.y ?? 0) / 100, -1, 1) : 0;
       const kb = computeKenBurnsFromSpec(
         clip.kenBurns,
         clip.kenBurnsCustom,
         clipIndex,
         progress,
-        clip.type === 'video'
+        media instanceof HTMLVideoElement
       );
       const coverScale = Math.max(width / sw, height / sh);
       const containScale = Math.min(width / sw, height / sh);
@@ -524,11 +562,22 @@ export function drawSingleClipToCanvas(
       if (clip.fitMode === 'cover') {
         ctx.save();
         ctx.filter = filterCss;
-        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, 0, 0, width, height, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
+        const { dx, dy, drawW, drawH } = computeDrawRect(
+          sw,
+          sh,
+          coverScale,
+          0,
+          0,
+          width,
+          height,
+          kb,
+          coverFocusX,
+          coverFocusY
+        );
+        ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
         ctx.restore();
       } else if (clip.fitMode === 'blur') {
-        drawBlurredBackdrop(ctx, media, filterCss, width, height);
+        drawBlurredBackdrop(ctx, media, filterCss, width, height, clip.crop);
 
         const fgW = sw * containScale;
         const fgH = sh * containScale;
@@ -549,7 +598,7 @@ export function drawSingleClipToCanvas(
         ctx.clip();
         ctx.filter = filterCss;
         const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
         ctx.restore();
       } else {
         const refUnit = Math.min(width, height) / 1080;
@@ -600,7 +649,7 @@ export function drawSingleClipToCanvas(
         ctx.clip();
         ctx.filter = filterCss;
         const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.drawImage(media, sx, sy, sw, sh, dx, dy, drawW, drawH);
         ctx.restore();
       }
     }
