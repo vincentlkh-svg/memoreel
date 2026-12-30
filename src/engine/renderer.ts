@@ -359,13 +359,76 @@ function drawCollageClip(
         false
       );
 
-      if (cellSpec.fitMode === 'contain') {
-        ctx.fillStyle = darkBg ? 'rgba(15, 17, 23, 0.85)' : '#F3F4F6';
-        ctx.fillRect(cx, cy, cellW, cellH);
-        ctx.filter = filterCss;
+      const cellFit = cellSpec.fitMode ?? 'cover';
+
+      if (cellFit === 'blur') {
+        // Draw cell's own photo as soft blurred backdrop inside this sub-cell
+        ctx.save();
+        const cellCoverScale = Math.max(cellW / sw, cellH / sh);
+        const cellBlurPx = Math.max(10, Math.round(Math.min(cellW, cellH) * 0.04));
+        ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${cellBlurPx}px) brightness(0.74) saturate(1.12)`.trim();
+        const bgW = sw * cellCoverScale * 1.15;
+        const bgH = sh * cellCoverScale * 1.15;
+        ctx.drawImage(media, cx + (cellW - bgW) / 2, cy + (cellH - bgH) / 2, bgW, bgH);
+        ctx.restore();
+
+        // Crisp complete foreground photo inside sub-cell
         const containScale = Math.min(cellW / sw, cellH / sh);
-        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, cx, cy, cellW, cellH, kb);
+        const fgW = sw * containScale;
+        const fgH = sh * containScale;
+        const fgX = cx + (cellW - fgW) / 2;
+        const fgY = cy + (cellH - fgH) / 2;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
+        ctx.shadowBlur = Math.round(Math.min(cellW, cellH) * 0.04);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(fgX, fgY, fgW, fgH);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(fgX, fgY, fgW, fgH);
+        ctx.clip();
+        ctx.filter = filterCss;
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
         ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.restore();
+      } else if (cellFit === 'frame' || cellFit === 'contain') {
+        // Draw per-cell chosen preset background (any of the 18 scenes/textures!) inside this sub-cell
+        const cellPreset = cellSpec.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper';
+        ctx.save();
+        ctx.translate(cx, cy);
+        drawPresetBackground(ctx, cellPreset, cellW, cellH, localTime);
+        ctx.restore();
+
+        const cellDark = isDarkBackground(cellPreset);
+        const innerPad = Math.round(Math.min(cellW, cellH) * 0.075);
+        const availW = Math.max(10, cellW - innerPad * 2);
+        const availH = Math.max(10, cellH - innerPad * 2);
+        const frameScale = Math.min(availW / sw, availH / sh);
+        const fgW = sw * frameScale;
+        const fgH = sh * frameScale;
+        const fgX = cx + (cellW - fgW) / 2;
+        const fgY = cy + (cellH - fgH) / 2;
+        const innerR = Math.round(Math.min(cellW, cellH) * 0.025);
+        const mat = Math.max(2, Math.round(Math.min(cellW, cellH) * 0.014));
+
+        ctx.save();
+        ctx.shadowColor = cellDark ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
+        ctx.shadowBlur = Math.round(Math.min(cellW, cellH) * 0.05);
+        ctx.fillStyle = cellDark ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
+        drawRoundedRect(ctx, fgX - mat, fgY - mat, fgW + mat * 2, fgH + mat * 2, innerR + 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        drawRoundedRect(ctx, fgX, fgY, fgW, fgH, innerR);
+        ctx.clip();
+        ctx.filter = filterCss;
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.restore();
       } else {
         ctx.filter = filterCss;
         const coverScale = Math.max(cellW / sw, cellH / sh);

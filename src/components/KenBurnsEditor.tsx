@@ -108,7 +108,7 @@ export const KenBurnsEditor: React.FC<KenBurnsEditorProps> = ({
               id={`btn-${idPrefix}-swap`}
               type="button"
               className="chip-btn"
-              style={{ padding: '2px 7px', fontSize: 11 }}
+              style={{ padding: '2px 7px', fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}
               title="對調起點與終點"
               onClick={() =>
                 onChangeCustom({

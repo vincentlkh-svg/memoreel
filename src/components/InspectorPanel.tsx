@@ -3,8 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Clock,
   Copy,
   Globe,
+  LayoutGrid,
   MapPin,
   Music,
   Palette,
@@ -36,7 +40,9 @@ import {
 } from '../types';
 import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
-import { CollageSection } from './CollageSection';
+import { AccordionSection } from './AccordionSection';
+import { BackgroundPicker } from './BackgroundPicker';
+import { COLLAGE_LAYOUT_OPTIONS, CollageSection } from './CollageSection';
 import { KenBurnsEditor } from './KenBurnsEditor';
 
 interface InspectorPanelProps {
@@ -99,6 +105,8 @@ const FONT_OPTIONS: Array<{ value: CaptionFont; label: string }> = [
 
 const COLOR_SWATCHES = ['#FFFFFF', '#FEF3C7', '#FDE68A', '#111827', '#1E3A8A', '#F43F5E'];
 
+type SectionKey = 'collage' | 'framing' | 'caption' | 'timing' | 'exif';
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selection,
   clips,
@@ -119,7 +127,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onNotify,
 }) => {
   const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
-  const [bgCategory, setBgCategory] = useState<'all' | 'scene' | 'minimal'>('all');
+  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
+    collage: true,
+    framing: true,
+    caption: false,
+    timing: false,
+    exif: false,
+  });
+
+  const toggleSection = (key: SectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const allExpanded = Object.values(openSections).every(Boolean);
+  const toggleAllSections = () => {
+    const next = !allExpanded;
+    setOpenSections({
+      collage: next,
+      framing: next,
+      caption: next,
+      timing: next,
+      exif: next,
+    });
+  };
 
   // 1. Audio Inspector
   if (selection?.kind === 'audio' && audioTrack) {
@@ -351,7 +381,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
   }
 
-  // 3. Clip Inspector
+  // 3. Clip Inspector (Organized Collapsible Categories)
   if (selection?.kind === 'clip') {
     const clipIdx = clips.findIndex((c) => c.id === selection.clipId);
     const clip = clipIdx >= 0 ? clips[clipIdx] : null;
@@ -362,6 +392,36 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const offsetY = clip.caption.offsetY ?? 0;
       const isCollage = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
       const activeBg: BackgroundPreset = clip.backgroundPreset ?? 'warm-paper';
+      const activeBgLabel =
+        BACKGROUND_PRESETS.find((b) => b.id === activeBg)?.label ?? '米白相紙';
+      const collageLabel =
+        COLLAGE_LAYOUT_OPTIONS.find((o) => o.value === (clip.collageLayout ?? 'single'))?.label ??
+        '單張';
+
+      const framingSummary = isCollage
+        ? clip.collageBgMode === 'blur'
+          ? '原圖模糊'
+          : activeBgLabel
+        : clip.fitMode === 'cover'
+          ? '填滿裁切'
+          : clip.fitMode === 'blur'
+            ? '模糊背景'
+            : activeBgLabel;
+
+      const captionSummary = clip.caption.text.trim()
+        ? `${NINE_GRID_OPTIONS.find((o) => o.value === gridPos)?.label ?? '正下'}`
+        : '未設定';
+
+      const timingSummary =
+        clip.type === 'video'
+          ? `${clip.duration.toFixed(1)}s · ${clip.muted ? '靜音' : '有聲'}`
+          : `${clip.duration.toFixed(1)} 秒`;
+
+      const exifParts: string[] = [];
+      if (clip.caption.showDateBadge && clip.takenAt) exifParts.push(formatDateShort(clip.takenAt));
+      if (clip.caption.showLocationBadge && clip.locationName?.trim())
+        exifParts.push(clip.locationName.trim());
+      const exifSummary = exifParts.length > 0 ? exifParts.join(' · ') : '未顯示';
 
       const handleOnlineGeocode = async () => {
         if (!clip.gps) return;
@@ -388,9 +448,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="inspector-header">
             <h3>
               <Sliders size={15} style={{ color: 'var(--accent)' }} />
-              {clip.type === 'video' ? '影片片段設定' : isCollage ? '拼貼片段設定' : '相片片段設定'}
+              {clip.type === 'video' ? '影片片段' : isCollage ? '拼貼片段' : '相片片段'}
             </h3>
-            <div style={{ display: 'flex', gap: 2 }}>
+            <div style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+              <button
+                id="btn-inspector-toggle-all"
+                className="btn btn-ghost btn-icon"
+                title={allExpanded ? '全部收起' : '全部展開'}
+                onClick={toggleAllSections}
+              >
+                {allExpanded ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+              </button>
               <button
                 className="btn btn-ghost btn-icon"
                 title="往前移"
@@ -424,134 +492,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
 
-          <div className="panel-scroll">
-            {/* Timing / Trim */}
-            <div className="inspector-section">
-              {clip.type === 'image' ? (
-                <>
-                  <div className="field-label">
-                    <span>片段停留秒數</span>
-                    <span className="field-value tabular">{clip.duration.toFixed(1)} 秒</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={0.5}
-                    max={15}
-                    step={0.1}
-                    value={clip.duration}
-                    onChange={(e) => {
-                      const d = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({ ...c, duration: d, trimEnd: d }));
-                    }}
-                  />
-                </>
-              ) : (
-                <>
-                  <div className="field-label">
-                    <span>影片裁剪起點（Trim In）</span>
-                    <span className="field-value tabular">{clip.trimStart.toFixed(1)}s</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={0}
-                    max={Math.max(0, clip.trimEnd - 0.5)}
-                    step={0.1}
-                    value={clip.trimStart}
-                    onChange={(e) => {
-                      const start = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        trimStart: start,
-                        duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
-                      }));
-                    }}
-                  />
-
-                  <div className="field-label" style={{ marginTop: 10 }}>
-                    <span>影片裁剪終點（Trim Out）</span>
-                    <span className="field-value tabular">{clip.trimEnd.toFixed(1)}s</span>
-                  </div>
-                  <input
-                    type="range"
-                    className="range-slider"
-                    min={Math.min(srcDur, clip.trimStart + 0.5)}
-                    max={srcDur}
-                    step={0.1}
-                    value={clip.trimEnd}
-                    onChange={(e) => {
-                      const end = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        trimEnd: end,
-                        duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
-                      }));
-                    }}
-                  />
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
-                    已選片段長度：{clip.duration.toFixed(1)} 秒（原片 {srcDur.toFixed(1)} 秒）
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Multi-photo Collage Section (for image clips) */}
+          <div className="panel-scroll acc-container">
+            {/* Category 1: Multi-Photo Collage & Sub-Cells */}
             {clip.type === 'image' && (
-              <CollageSection
-                clip={clip}
-                allClips={clips}
-                thumbUrls={thumbUrls}
-                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
-                onUploadCollageImages={onUploadCollageImages}
-                onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
-              />
+              <AccordionSection
+                id="acc-section-collage"
+                title="拼貼切割與子格"
+                icon={<LayoutGrid size={14} />}
+                summary={collageLabel}
+                isOpen={openSections.collage}
+                onToggle={() => toggleSection('collage')}
+              >
+                <CollageSection
+                  clip={clip}
+                  allClips={clips}
+                  thumbUrls={thumbUrls}
+                  onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
+                  onUploadCollageImages={onUploadCollageImages}
+                  onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
+                />
+              </AccordionSection>
             )}
 
-            {/* Video Audio */}
-            {clip.type === 'video' && (
-              <div className="inspector-section">
-                <div className="toggle-row" style={{ marginBottom: 8 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                    {clip.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                    保留影片原聲
-                  </span>
-                  <button
-                    type="button"
-                    className={`switch ${!clip.muted ? 'on' : ''}`}
-                    onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, muted: !c.muted }))}
-                  />
-                </div>
-                {!clip.muted && (
-                  <>
-                    <div className="field-label">
-                      <span>原聲音量</span>
-                      <span className="field-value tabular">
-                        {Math.round(clip.volume * 100)}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      className="range-slider"
-                      min={0}
-                      max={1}
-                      step={0.02}
-                      value={clip.volume}
-                      onChange={(e) =>
-                        onUpdateClip(clip.id, (c) => ({ ...c, volume: Number(e.target.value) }))
-                      }
-                    />
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Framing, Collage Background Mode, Preset Backgrounds, Ken Burns & Filter */}
-            <div className="inspector-section">
+            {/* Category 2: Framing, Background, Ken Burns & Filter */}
+            <AccordionSection
+              id="acc-section-framing"
+              title="畫面與背景風格"
+              icon={<Palette size={14} />}
+              summary={framingSummary}
+              isOpen={openSections.framing}
+              onToggle={() => toggleSection('framing')}
+            >
               {isCollage ? (
                 <div style={{ marginBottom: 12 }}>
                   <div className="field-label">
-                    <span>分割畫面背景模式</span>
+                    <span>分割畫面外框背景模式</span>
                   </div>
                   <div className="option-grid-2">
                     <button
@@ -612,80 +587,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </>
               )}
 
-              {/* 18 Curated Preset Backgrounds (8 patterned scenes + 10 minimal textures) */}
               {((isCollage && (clip.collageBgMode ?? 'preset') === 'preset') ||
                 (!isCollage && clip.fitMode === 'frame')) && (
-                <div id="panel-bg-presets" style={{ marginTop: isCollage ? 4 : 14 }}>
-                  <div className="field-label">
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                      <Palette size={13} />
-                      背景圖案與質感
-                    </span>
-                    <button
-                      id="btn-bg-apply-all"
-                      type="button"
-                      className="chip-btn"
-                      style={{ padding: '2px 7px', fontSize: 11 }}
-                      onClick={() => onApplyBackgroundToAll(activeBg)}
-                    >
-                      套用到全部
-                    </button>
-                  </div>
-
-                  <div className="batch-bar" style={{ marginBottom: 8 }}>
-                    <button
-                      id="btn-bg-cat-all"
-                      type="button"
-                      className={`chip-btn ${bgCategory === 'all' ? 'active' : ''}`}
-                      onClick={() => setBgCategory('all')}
-                    >
-                      全部 ({BACKGROUND_PRESETS.length})
-                    </button>
-                    <button
-                      id="btn-bg-cat-scene"
-                      type="button"
-                      className={`chip-btn ${bgCategory === 'scene' ? 'active' : ''}`}
-                      onClick={() => setBgCategory('scene')}
-                    >
-                      場景圖案 (8)
-                    </button>
-                    <button
-                      id="btn-bg-cat-minimal"
-                      type="button"
-                      className={`chip-btn ${bgCategory === 'minimal' ? 'active' : ''}`}
-                      onClick={() => setBgCategory('minimal')}
-                    >
-                      簡約質感 (10)
-                    </button>
-                  </div>
-
-                  <div className="bg-preset-grid">
-                    {BACKGROUND_PRESETS.filter(
-                      (bg) => bgCategory === 'all' || bg.category === bgCategory
-                    ).map((bg) => (
-                      <button
-                        key={bg.id}
-                        id={`btn-bg-${bg.id}`}
-                        type="button"
-                        className={`bg-preset-item ${activeBg === bg.id ? 'active' : ''}`}
-                        onClick={() =>
-                          onUpdateClip(clip.id, (c) => ({ ...c, backgroundPreset: bg.id }))
-                        }
-                      >
-                        <span
-                          className="bg-preset-swatch"
-                          style={{ background: bg.swatchCss }}
-                        >
-                          {bg.icon && <span className="bg-swatch-icon">{bg.icon}</span>}
-                        </span>
-                        <span className="bg-preset-label">{bg.label}</span>
-                      </button>
-                    ))}
-                  </div>
+                <div style={{ marginTop: isCollage ? 4 : 14 }}>
+                  <BackgroundPicker
+                    idPrefix="bg"
+                    value={activeBg}
+                    title={isCollage ? '外框背景圖案與質感' : '背景圖案與質感'}
+                    applyAllLabel="套用到全部"
+                    onChange={(preset) =>
+                      onUpdateClip(clip.id, (c) => ({ ...c, backgroundPreset: preset }))
+                    }
+                    onApplyAll={onApplyBackgroundToAll}
+                  />
                 </div>
               )}
 
-              {/* Single-clip Ken Burns (when not in multi-cell collage mode, where each cell has its own) */}
               {clip.type === 'image' && !isCollage && (
                 <>
                   <div className="field-label" style={{ marginTop: 14 }}>
@@ -730,87 +647,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </button>
                 ))}
               </div>
-            </div>
+            </AccordionSection>
 
-            {/* Date & Location Metadata */}
-            <div className="inspector-section">
+            {/* Category 3: Caption & 9-Grid Position */}
+            <AccordionSection
+              id="acc-section-caption"
+              title="回憶字幕 Caption"
+              icon={<Type size={14} />}
+              summary={captionSummary}
+              isOpen={openSections.caption}
+              onToggle={() => toggleSection('caption')}
+            >
               <div className="field-label">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <MapPin size={13} />
-                  拍攝日期與地點（EXIF）
-                </span>
-              </div>
-
-              <div className="toggle-row">
-                <span style={{ fontSize: 12.5 }}>
-                  左上角顯示拍攝日期
-                  {clip.takenAt ? `（${formatDateShort(clip.takenAt)}）` : ''}
-                </span>
-                <button
-                  type="button"
-                  className={`switch ${clip.caption.showDateBadge ? 'on' : ''}`}
-                  onClick={() =>
-                    onUpdateClip(clip.id, (c) => ({
-                      ...c,
-                      caption: { ...c.caption, showDateBadge: !c.caption.showDateBadge },
-                    }))
-                  }
-                />
-              </div>
-
-              <div className="toggle-row" style={{ marginTop: 4 }}>
-                <span style={{ fontSize: 12.5 }}>左上角顯示拍攝地點</span>
-                <button
-                  id="toggle-location-badge"
-                  type="button"
-                  className={`switch ${clip.caption.showLocationBadge ? 'on' : ''}`}
-                  onClick={() =>
-                    onUpdateClip(clip.id, (c) => ({
-                      ...c,
-                      caption: {
-                        ...c.caption,
-                        showLocationBadge: !c.caption.showLocationBadge,
-                      },
-                    }))
-                  }
-                />
-              </div>
-
-              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                <input
-                  id="input-location-name"
-                  className="input-control"
-                  placeholder="自動讀取或手動輸入地點（如 香港・中環）"
-                  value={clip.locationName ?? ''}
-                  onChange={(e) =>
-                    onUpdateClip(clip.id, (c) => ({
-                      ...c,
-                      locationName: e.target.value,
-                    }))
-                  }
-                />
-                {clip.gps && (
-                  <button
-                    className="btn btn-secondary btn-sm"
-                    style={{ height: 34, flexShrink: 0 }}
-                    title="根據 EXIF GPS 線上解析更精細的景點／街道名稱"
-                    disabled={resolvingLocId === clip.id}
-                    onClick={() => void handleOnlineGeocode()}
-                  >
-                    <Globe size={13} />
-                    {resolvingLocId === clip.id ? '解析中' : '精準定位'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Caption */}
-            <div className="inspector-section">
-              <div className="field-label">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Type size={13} />
-                  回憶字幕 Caption
-                </span>
+                <span>字幕文字</span>
                 <div style={{ display: 'flex', gap: 4 }}>
                   {clip.takenAt && (
                     <button
@@ -869,7 +718,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
               />
 
-              {/* 9-Grid Position Matrix */}
               <div className="field-label" style={{ marginTop: 12 }}>
                 <span>九宮格位置</span>
                 <span className="field-value">
@@ -895,7 +743,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ))}
               </div>
 
-              {/* Fine-tune X/Y Position Sliders */}
               <div className="finetune-box">
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
@@ -1081,7 +928,190 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   />
                 ))}
               </div>
-            </div>
+            </AccordionSection>
+
+            {/* Category 4: Timing & Video Audio */}
+            <AccordionSection
+              id="acc-section-timing"
+              title={clip.type === 'video' ? '影片裁剪與原聲' : '片段停留秒數'}
+              icon={<Clock size={14} />}
+              summary={timingSummary}
+              isOpen={openSections.timing}
+              onToggle={() => toggleSection('timing')}
+            >
+              {clip.type === 'image' ? (
+                <>
+                  <div className="field-label">
+                    <span>片段停留秒數</span>
+                    <span className="field-value tabular">{clip.duration.toFixed(1)} 秒</span>
+                  </div>
+                  <input
+                    type="range"
+                    className="range-slider"
+                    min={0.5}
+                    max={15}
+                    step={0.1}
+                    value={clip.duration}
+                    onChange={(e) => {
+                      const d = Number(e.target.value);
+                      onUpdateClip(clip.id, (c) => ({ ...c, duration: d, trimEnd: d }));
+                    }}
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="field-label">
+                    <span>影片裁剪起點（Trim In）</span>
+                    <span className="field-value tabular">{clip.trimStart.toFixed(1)}s</span>
+                  </div>
+                  <input
+                    type="range"
+                    className="range-slider"
+                    min={0}
+                    max={Math.max(0, clip.trimEnd - 0.5)}
+                    step={0.1}
+                    value={clip.trimStart}
+                    onChange={(e) => {
+                      const start = Number(e.target.value);
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        trimStart: start,
+                        duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
+                      }));
+                    }}
+                  />
+
+                  <div className="field-label" style={{ marginTop: 10 }}>
+                    <span>影片裁剪終點（Trim Out）</span>
+                    <span className="field-value tabular">{clip.trimEnd.toFixed(1)}s</span>
+                  </div>
+                  <input
+                    type="range"
+                    className="range-slider"
+                    min={Math.min(srcDur, clip.trimStart + 0.5)}
+                    max={srcDur}
+                    step={0.1}
+                    value={clip.trimEnd}
+                    onChange={(e) => {
+                      const end = Number(e.target.value);
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        trimEnd: end,
+                        duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
+                      }));
+                    }}
+                  />
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, marginBottom: 12 }}>
+                    已選片段長度：{clip.duration.toFixed(1)} 秒（原片 {srcDur.toFixed(1)} 秒）
+                  </div>
+
+                  <div className="toggle-row" style={{ marginBottom: 8 }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {clip.muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                      保留影片原聲
+                    </span>
+                    <button
+                      type="button"
+                      className={`switch ${!clip.muted ? 'on' : ''}`}
+                      onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, muted: !c.muted }))}
+                    />
+                  </div>
+                  {!clip.muted && (
+                    <>
+                      <div className="field-label">
+                        <span>原聲音量</span>
+                        <span className="field-value tabular">
+                          {Math.round(clip.volume * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        className="range-slider"
+                        min={0}
+                        max={1}
+                        step={0.02}
+                        value={clip.volume}
+                        onChange={(e) =>
+                          onUpdateClip(clip.id, (c) => ({ ...c, volume: Number(e.target.value) }))
+                        }
+                      />
+                    </>
+                  )}
+                </>
+              )}
+            </AccordionSection>
+
+            {/* Category 5: EXIF Date & Location */}
+            <AccordionSection
+              id="acc-section-exif"
+              title="日期與地點"
+              icon={<MapPin size={14} />}
+              summary={exifSummary}
+              isOpen={openSections.exif}
+              onToggle={() => toggleSection('exif')}
+            >
+              <div className="toggle-row">
+                <span style={{ fontSize: 12.5 }}>
+                  左上角顯示拍攝日期
+                  {clip.takenAt ? `（${formatDateShort(clip.takenAt)}）` : ''}
+                </span>
+                <button
+                  type="button"
+                  className={`switch ${clip.caption.showDateBadge ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      caption: { ...c.caption, showDateBadge: !c.caption.showDateBadge },
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="toggle-row" style={{ marginTop: 4 }}>
+                <span style={{ fontSize: 12.5 }}>左上角顯示拍攝地點</span>
+                <button
+                  id="toggle-location-badge"
+                  type="button"
+                  className={`switch ${clip.caption.showLocationBadge ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      caption: {
+                        ...c.caption,
+                        showLocationBadge: !c.caption.showLocationBadge,
+                      },
+                    }))
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <input
+                  id="input-location-name"
+                  className="input-control"
+                  placeholder="自動讀取或手動輸入地點（如 香港・中環）"
+                  value={clip.locationName ?? ''}
+                  onChange={(e) =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      locationName: e.target.value,
+                    }))
+                  }
+                />
+                {clip.gps && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ height: 34, flexShrink: 0 }}
+                    title="根據 EXIF GPS 線上解析更精細的景點／街道名稱"
+                    disabled={resolvingLocId === clip.id}
+                    onClick={() => void handleOnlineGeocode()}
+                  >
+                    <Globe size={13} />
+                    {resolvingLocId === clip.id ? '解析中' : '精準定位'}
+                  </button>
+                )}
+              </div>
+            </AccordionSection>
           </div>
         </aside>
       );
@@ -1117,8 +1147,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.7 }}>
           <strong style={{ color: 'var(--text-secondary)' }}>快速小貼士：</strong>
-          <br />• 點擊時間軸任意相片，可切換單張、左右／上下雙格、四宮格或九宮格拼貼，並為每格設定獨立運鏡。
-          <br />• 選擇「背景相框」或拼貼排版時，可挑選 10 款預設相簿背景。
+          <br />• 點擊時間軸任意相片，可按分類展開拼貼、背景、字幕或運鏡設定。
+          <br />• 拼貼內每一個子格子都可獨立設定運鏡與背景（填滿／模糊／18 款圖案背景）。
           <br />• 按鍵盤 <strong>Space</strong> 可快速播放／暫停預覽。
         </div>
       </div>

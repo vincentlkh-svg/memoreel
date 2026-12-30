@@ -35,7 +35,8 @@ export interface CollageCell {
   name?: string;
   kenBurns: KenBurnsType;
   kenBurnsCustom?: KenBurnsCustomConfig;
-  fitMode?: 'cover' | 'contain';
+  fitMode?: 'cover' | 'blur' | 'frame' | 'contain';
+  backgroundPreset?: BackgroundPreset;
 }
 
 export type BackgroundPreset =

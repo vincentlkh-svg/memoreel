@@ -1971,6 +1971,115 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* Collapsible Accordion Categories */
+.acc-container {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acc-section {
+  border-radius: 11px;
+  border: 1px solid var(--border-light);
+  background: var(--bg-surface);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+
+.acc-section.open {
+  border-color: var(--border-strong);
+}
+
+.acc-sub {
+  border-radius: 9px;
+  background: var(--bg-surface);
+}
+
+.acc-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  transition: background 0.14s ease;
+}
+
+.acc-trigger-main {
+  padding: 10px 11px;
+  background: var(--bg-surface);
+}
+
+.acc-trigger-main:hover {
+  background: var(--bg-app);
+}
+
+.acc-trigger-sub {
+  padding: 8px 10px;
+  background: var(--bg-surface);
+}
+
+.acc-trigger-sub:hover {
+  background: var(--bg-subtle);
+}
+
+.acc-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.acc-chevron {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.acc-icon {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.acc-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.acc-trigger-sub .acc-title {
+  font-size: 12px;
+}
+
+.acc-summary {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
+  padding: 2px 7px;
+  border-radius: 6px;
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+.acc-body-main {
+  padding: 10px 11px 12px;
+  border-top: 1px solid var(--border-light);
+}
+
+.acc-body-sub {
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--border-light);
+}
+
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1060px) {
   .studio-workspace {

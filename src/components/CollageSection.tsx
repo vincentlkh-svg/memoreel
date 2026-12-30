@@ -4,18 +4,22 @@ import {
   Columns3,
   Grid2x2,
   Grid3x3,
+  Image as ImageIcon,
   ImagePlus,
-  LayoutGrid,
   LayoutPanelLeft,
+  Move,
   Plus,
   Rows2,
   Rows3,
+  SlidersHorizontal,
   Square,
   Trash2,
   Wand2,
 } from 'lucide-react';
-import type { ClipItem, CollageCell, CollageLayout } from '../types';
-import { DEFAULT_KEN_BURNS_CUSTOM, getCollageCellCount } from '../types';
+import type { BackgroundPreset, ClipItem, CollageCell, CollageLayout } from '../types';
+import { BACKGROUND_PRESETS, DEFAULT_KEN_BURNS_CUSTOM, getCollageCellCount } from '../types';
+import { AccordionSection } from './AccordionSection';
+import { BackgroundPicker } from './BackgroundPicker';
 import { KenBurnsEditor, KEN_BURNS_OPTIONS } from './KenBurnsEditor';
 
 interface CollageSectionProps {
@@ -29,7 +33,7 @@ interface CollageSectionProps {
   onPreviewProgress: (progress: number) => void;
 }
 
-const LAYOUT_OPTIONS: Array<{
+export const COLLAGE_LAYOUT_OPTIONS: Array<{
   value: CollageLayout;
   label: string;
   desc: string;
@@ -49,6 +53,10 @@ function getKbShortLabel(kb: CollageCell['kenBurns']): string {
   return KEN_BURNS_OPTIONS.find((o) => o.value === kb)?.label ?? '自動';
 }
 
+function getBgLabel(preset?: BackgroundPreset): string {
+  return BACKGROUND_PRESETS.find((b) => b.id === (preset ?? 'warm-paper'))?.label ?? '米白相紙';
+}
+
 export const CollageSection: React.FC<CollageSectionProps> = ({
   clip,
   allClips,
@@ -61,6 +69,12 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const cellCount = getCollageCellCount(layout);
   const [activeCellIdx, setActiveCellIdx] = useState(0);
   const [showPicker, setShowPicker] = useState(false);
+
+  // Organized collapsible sub-groups inside the collage editor
+  const [openCellPhotoBg, setOpenCellPhotoBg] = useState(true);
+  const [openCellKb, setOpenCellKb] = useState(false);
+  const [openGapRadius, setOpenGapRadius] = useState(false);
+
   const singleCellFileRef = useRef<HTMLInputElement>(null);
   const batchFilesRef = useRef<HTMLInputElement>(null);
 
@@ -68,7 +82,6 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     if (activeCellIdx >= cellCount) setActiveCellIdx(0);
   }, [cellCount, activeCellIdx]);
 
-  // Unique image assets available in this project for 1-click reuse in collage slots
   const projectImageAssets = React.useMemo(() => {
     const map = new Map<string, { assetId: string; name: string }>();
     for (const c of allClips) {
@@ -88,7 +101,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   const ensureCellsArray = (c: ClipItem, targetCount: number): Array<CollageCell | null> => {
     const existing = c.collageCells ? [...c.collageCells] : [];
-    const next: Array<CollageCell | null> = Array.from({ length: targetCount }, (_, i) => {
+    return Array.from({ length: targetCount }, (_, i) => {
       if (existing[i]) return existing[i];
       if (i === 0) {
         return {
@@ -97,11 +110,11 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           kenBurns: c.kenBurns,
           kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: 'cover',
+          backgroundPreset: c.backgroundPreset ?? 'warm-paper',
         };
       }
       return null;
     });
-    return next;
   };
 
   const handleSelectLayout = (nextLayout: CollageLayout) => {
@@ -131,6 +144,16 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     });
   };
 
+  const applyBgToAllCells = (preset: BackgroundPreset) => {
+    onUpdateClip((c) => {
+      const cells = ensureCellsArray(c, cellCount);
+      const next = cells.map((cell) =>
+        cell ? { ...cell, fitMode: 'frame' as const, backgroundPreset: preset } : null
+      );
+      return { ...c, collageCells: next };
+    });
+  };
+
   const handleAutoFillFromProject = () => {
     if (projectImageAssets.length === 0) return;
     const kbCycle: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
@@ -139,9 +162,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
       let cursor = 0;
       for (let i = 0; i < cellCount; i++) {
         if (!cells[i]) {
-          // Prefer a different photo from cell 0 first
-          const candidate =
-            projectImageAssets[(i + cursor) % projectImageAssets.length];
+          const candidate = projectImageAssets[(i + cursor) % projectImageAssets.length];
           cursor++;
           cells[i] = {
             assetId: candidate.assetId,
@@ -149,6 +170,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             kenBurns: kbCycle[i % kbCycle.length],
             kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
             fitMode: 'cover',
+            backgroundPreset: c.backgroundPreset ?? 'warm-paper',
           };
         }
       }
@@ -171,6 +193,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           kenBurns: cells[slot]?.kenBurns ?? kbCycle[slot % kbCycle.length],
           kenBurnsCustom: cells[slot]?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: cells[slot]?.fitMode ?? 'cover',
+          backgroundPreset: cells[slot]?.backgroundPreset ?? c.backgroundPreset ?? 'warm-paper',
         };
         slot++;
       }
@@ -180,6 +203,19 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   const cells = layout !== 'single' ? ensureCellsArray(clip, cellCount) : [];
   const activeCell = cells[activeCellIdx] ?? null;
+  const activeCellFit =
+    activeCell?.fitMode === 'contain' ? 'frame' : activeCell?.fitMode ?? 'cover';
+  const activeCellBg: BackgroundPreset =
+    activeCell?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper';
+
+  const cellFitSummary = !activeCell
+    ? '未放相片'
+    : activeCellFit === 'cover'
+      ? '填滿格子'
+      : activeCellFit === 'blur'
+        ? '原圖模糊'
+        : `預設背景 · ${getBgLabel(activeCellBg)}`;
+
   const gridColsClass =
     layout === 'split-h' || layout === 'split-3h'
       ? 'collage-slots-1col'
@@ -190,19 +226,10 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           : 'collage-slots-2col';
 
   return (
-    <div className="inspector-section">
-      <div className="field-label">
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <LayoutGrid size={13} />
-          畫面拼貼切割（多圖同格）
-        </span>
-        <span className="field-value">
-          {LAYOUT_OPTIONS.find((o) => o.value === layout)?.label}
-        </span>
-      </div>
-
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* Layout Picker */}
       <div className="collage-layout-grid">
-        {LAYOUT_OPTIONS.map((opt) => (
+        {COLLAGE_LAYOUT_OPTIONS.map((opt) => (
           <button
             key={opt.value}
             id={`btn-collage-${opt.value}`}
@@ -242,6 +269,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             }}
           />
 
+          {/* Quick Fill Actions + Interactive Visual Slot Selector */}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               id="btn-collage-autofill"
@@ -265,7 +293,6 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             </button>
           </div>
 
-          {/* Interactive visual cell selector */}
           <div className={`collage-slots-grid ${gridColsClass}`}>
             {cells.map((cell, idx) => {
               const thumb = cell?.assetId ? thumbUrls[cell.assetId] : undefined;
@@ -297,46 +324,50 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             })}
           </div>
 
-          {/* Selected Cell Controls */}
-          <div className="kb-subcard" id="panel-collage-active-cell">
-            <div className="kb-subhead">
-              <span>第 {activeCellIdx + 1} 格設定</span>
-              <div style={{ display: 'flex', gap: 4 }}>
+          {/* Sub-Accordion 1: Active Cell Photo, Fit Mode & Per-Cell Background */}
+          <AccordionSection
+            id="acc-collage-cell-bg"
+            variant="sub"
+            title={`第 ${activeCellIdx + 1} 格・相片與背景`}
+            icon={<ImageIcon size={13} />}
+            summary={cellFitSummary}
+            isOpen={openCellPhotoBg}
+            onToggle={() => setOpenCellPhotoBg((v) => !v)}
+          >
+            <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
+              <button
+                id="btn-cell-upload"
+                type="button"
+                className="chip-btn"
+                onClick={() => singleCellFileRef.current?.click()}
+              >
+                <ImagePlus size={11} />
+                {activeCell ? '換相片' : '上傳相片'}
+              </button>
+              <button
+                id="btn-cell-pick-existing"
+                type="button"
+                className={`chip-btn ${showPicker ? 'active' : ''}`}
+                onClick={() => setShowPicker((v) => !v)}
+              >
+                從專案揀選
+              </button>
+              {activeCell && (
                 <button
-                  id="btn-cell-upload"
                   type="button"
                   className="chip-btn"
-                  style={{ padding: '2px 7px', fontSize: 11 }}
-                  onClick={() => singleCellFileRef.current?.click()}
+                  style={{ color: 'var(--danger)' }}
+                  title="清空此格"
+                  onClick={() => updateCell(activeCellIdx, () => null)}
                 >
-                  <ImagePlus size={10} />
-                  {activeCell ? '換相' : '上傳相'}
+                  <Trash2 size={11} />
+                  清空
                 </button>
-                <button
-                  id="btn-cell-pick-existing"
-                  type="button"
-                  className={`chip-btn ${showPicker ? 'active' : ''}`}
-                  style={{ padding: '2px 7px', fontSize: 11 }}
-                  onClick={() => setShowPicker((v) => !v)}
-                >
-                  從專案揀
-                </button>
-                {activeCell && (
-                  <button
-                    type="button"
-                    className="chip-btn"
-                    style={{ padding: '2px 6px', fontSize: 11, color: 'var(--danger)' }}
-                    title="清空此格"
-                    onClick={() => updateCell(activeCellIdx, () => null)}
-                  >
-                    <Trash2 size={10} />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
 
             {showPicker && (
-              <div className="collage-asset-picker">
+              <div className="collage-asset-picker" style={{ marginBottom: 8 }}>
                 {projectImageAssets.map((a) => (
                   <button
                     key={a.assetId}
@@ -352,6 +383,8 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                         kenBurns: prev?.kenBurns ?? 'auto',
                         kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
                         fitMode: prev?.fitMode ?? 'cover',
+                        backgroundPreset:
+                          prev?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper',
                       }));
                       setShowPicker(false);
                     }}
@@ -368,13 +401,14 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
             {activeCell ? (
               <>
-                <div className="field-label" style={{ marginTop: 4, marginBottom: 4 }}>
-                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>此格相片裁切</span>
+                <div className="field-label" style={{ marginBottom: 5 }}>
+                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>此格相片適配與背景</span>
                 </div>
-                <div className="option-grid-2" style={{ marginBottom: 6 }}>
+                <div className="option-grid-3" style={{ marginBottom: 8 }}>
                   <button
+                    id="btn-cell-fit-cover"
                     type="button"
-                    className={`option-pill ${(activeCell.fitMode ?? 'cover') === 'cover' ? 'active' : ''}`}
+                    className={`option-pill ${activeCellFit === 'cover' ? 'active' : ''}`}
                     onClick={() =>
                       updateCell(activeCellIdx, (prev) =>
                         prev ? { ...prev, fitMode: 'cover' } : prev
@@ -384,94 +418,147 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                     填滿格子
                   </button>
                   <button
+                    id="btn-cell-fit-blur"
                     type="button"
-                    className={`option-pill ${activeCell.fitMode === 'contain' ? 'active' : ''}`}
+                    className={`option-pill ${activeCellFit === 'blur' ? 'active' : ''}`}
                     onClick={() =>
                       updateCell(activeCellIdx, (prev) =>
-                        prev ? { ...prev, fitMode: 'contain' } : prev
+                        prev ? { ...prev, fitMode: 'blur' } : prev
                       )
                     }
                   >
-                    完整顯示
+                    原圖模糊
+                  </button>
+                  <button
+                    id="btn-cell-fit-frame"
+                    type="button"
+                    className={`option-pill ${activeCellFit === 'frame' ? 'active' : ''}`}
+                    onClick={() =>
+                      updateCell(activeCellIdx, (prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              fitMode: 'frame',
+                              backgroundPreset:
+                                prev.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper',
+                            }
+                          : prev
+                      )
+                    }
+                  >
+                    預設背景
                   </button>
                 </div>
 
-                <div className="field-label" style={{ marginTop: 6, marginBottom: 5 }}>
-                  <span style={{ fontWeight: 600, fontSize: 12 }}>
-                    第 {activeCellIdx + 1} 格獨立運鏡（Ken Burns）
-                  </span>
-                </div>
-                <KenBurnsEditor
-                  idPrefix={`cell-${activeCellIdx}-kb`}
-                  kenBurns={activeCell.kenBurns}
-                  kenBurnsCustom={activeCell.kenBurnsCustom}
-                  thumbUrl={thumbUrls[activeCell.assetId]}
-                  thumbAlt={activeCell.name}
-                  onChangeType={(nextType) =>
-                    updateCell(activeCellIdx, (prev) =>
-                      prev
-                        ? {
-                            ...prev,
-                            kenBurns: nextType,
-                            kenBurnsCustom: prev.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
-                          }
-                        : prev
-                    )
-                  }
-                  onChangeCustom={(nextCustom) =>
-                    updateCell(activeCellIdx, (prev) =>
-                      prev ? { ...prev, kenBurns: 'custom', kenBurnsCustom: nextCustom } : prev
-                    )
-                  }
-                  onPreviewProgress={onPreviewProgress}
-                />
+                {activeCellFit === 'frame' && (
+                  <BackgroundPicker
+                    idPrefix="cell-bg"
+                    value={activeCellBg}
+                    title={`第 ${activeCellIdx + 1} 格底圖樣式`}
+                    applyAllLabel="套用到全部子格"
+                    onChange={(preset) =>
+                      updateCell(activeCellIdx, (prev) =>
+                        prev ? { ...prev, fitMode: 'frame', backgroundPreset: preset } : prev
+                      )
+                    }
+                    onApplyAll={applyBgToAllCells}
+                  />
+                )}
               </>
             ) : (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 0' }}>
-                此格尚未放入相片，請按上方「上傳相」或「從專案揀」加入。
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                此格尚未放入相片，請按上方「上傳相片」或「從專案揀選」。
               </div>
             )}
-          </div>
+          </AccordionSection>
 
-          {/* Gap & Corner Radius */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <div className="field-label" style={{ marginBottom: 3 }}>
-                <span style={{ fontWeight: 500, fontSize: 11.5 }}>格距間隙</span>
-                <span className="field-value tabular">{clip.collageGap ?? 14}px</span>
-              </div>
-              <input
-                id="slider-collage-gap"
-                type="range"
-                className="range-slider"
-                min={0}
-                max={32}
-                step={2}
-                value={clip.collageGap ?? 14}
-                onChange={(e) =>
-                  onUpdateClip((c) => ({ ...c, collageGap: Number(e.target.value) }))
+          {/* Sub-Accordion 2: Active Cell Independent Ken Burns */}
+          {activeCell && (
+            <AccordionSection
+              id="acc-collage-cell-kb"
+              variant="sub"
+              title={`第 ${activeCellIdx + 1} 格・獨立運鏡`}
+              icon={<Move size={13} />}
+              summary={getKbShortLabel(activeCell.kenBurns)}
+              isOpen={openCellKb}
+              onToggle={() => setOpenCellKb((v) => !v)}
+            >
+              <KenBurnsEditor
+                idPrefix={`cell-${activeCellIdx}-kb`}
+                kenBurns={activeCell.kenBurns}
+                kenBurnsCustom={activeCell.kenBurnsCustom}
+                thumbUrl={thumbUrls[activeCell.assetId]}
+                thumbAlt={activeCell.name}
+                onChangeType={(nextType) =>
+                  updateCell(activeCellIdx, (prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          kenBurns: nextType,
+                          kenBurnsCustom: prev.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
+                        }
+                      : prev
+                  )
                 }
-              />
-            </div>
-            <div>
-              <div className="field-label" style={{ marginBottom: 3 }}>
-                <span style={{ fontWeight: 500, fontSize: 11.5 }}>相片圓角</span>
-                <span className="field-value tabular">{clip.collageRadius ?? 14}px</span>
-              </div>
-              <input
-                id="slider-collage-radius"
-                type="range"
-                className="range-slider"
-                min={0}
-                max={32}
-                step={2}
-                value={clip.collageRadius ?? 14}
-                onChange={(e) =>
-                  onUpdateClip((c) => ({ ...c, collageRadius: Number(e.target.value) }))
+                onChangeCustom={(nextCustom) =>
+                  updateCell(activeCellIdx, (prev) =>
+                    prev ? { ...prev, kenBurns: 'custom', kenBurnsCustom: nextCustom } : prev
+                  )
                 }
+                onPreviewProgress={onPreviewProgress}
               />
+            </AccordionSection>
+          )}
+
+          {/* Sub-Accordion 3: Gap & Corner Radius */}
+          <AccordionSection
+            id="acc-collage-gap-radius"
+            variant="sub"
+            title="格距間隙與圓角"
+            icon={<SlidersHorizontal size={13} />}
+            summary={`間隙 ${clip.collageGap ?? 14} · 圓角 ${clip.collageRadius ?? 14}`}
+            isOpen={openGapRadius}
+            onToggle={() => setOpenGapRadius((v) => !v)}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <div className="field-label" style={{ marginBottom: 3 }}>
+                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>格距間隙</span>
+                  <span className="field-value tabular">{clip.collageGap ?? 14}px</span>
+                </div>
+                <input
+                  id="slider-collage-gap"
+                  type="range"
+                  className="range-slider"
+                  min={0}
+                  max={32}
+                  step={2}
+                  value={clip.collageGap ?? 14}
+                  onChange={(e) =>
+                    onUpdateClip((c) => ({ ...c, collageGap: Number(e.target.value) }))
+                  }
+                />
+              </div>
+              <div>
+                <div className="field-label" style={{ marginBottom: 3 }}>
+                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>相片圓角</span>
+                  <span className="field-value tabular">{clip.collageRadius ?? 14}px</span>
+                </div>
+                <input
+                  id="slider-collage-radius"
+                  type="range"
+                  className="range-slider"
+                  min={0}
+                  max={32}
+                  step={2}
+                  value={clip.collageRadius ?? 14}
+                  onChange={(e) =>
+                    onUpdateClip((c) => ({ ...c, collageRadius: Number(e.target.value) }))
+                  }
+                />
+              </div>
             </div>
-          </div>
+          </AccordionSection>
         </div>
       )}
     </div>
