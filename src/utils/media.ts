@@ -1,7 +1,8 @@
 import type { AssetRecord, ClipItem, ProjectData } from '../types';
-import { DEFAULT_CAPTION } from '../types';
+import { DEFAULT_CAPTION, DEFAULT_KEN_BURNS_CUSTOM } from '../types';
 import { saveAsset, saveProject } from '../db/storage';
-import { extractTakenTimestamp } from './exif';
+import { extractExifMetadata } from './exif';
+import { resolveOfflineLocation } from './location';
 import { generateId } from './format';
 
 export async function createThumbnailFromImage(
@@ -59,7 +60,6 @@ export async function extractVideoMetadata(
     const height = video.videoHeight || 720;
     const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 5;
 
-    // Seek to 0.2s or 10% for a representative poster frame
     const seekTime = Math.min(duration * 0.1, 0.5);
     await new Promise<void>((resolve) => {
       const timeout = setTimeout(resolve, 1500);
@@ -126,9 +126,10 @@ export async function ingestMediaFile(
   }
 
   const assetId = generateId('asset');
-  const takenAt = isImage
-    ? await extractTakenTimestamp(file)
-    : file.lastModified || Date.now();
+  const exif = isImage
+    ? await extractExifMetadata(file)
+    : { takenAt: file.lastModified || Date.now(), gps: undefined };
+  const locationName = resolveOfflineLocation(exif.gps);
 
   if (isImage) {
     const { thumbBlob, dataUrl, width, height } = await createThumbnailFromImage(file);
@@ -142,7 +143,9 @@ export async function ingestMediaFile(
       thumbBlob,
       width,
       height,
-      takenAt,
+      takenAt: exif.takenAt,
+      gps: exif.gps,
+      locationName,
       size: file.size,
       createdAt: Date.now(),
     };
@@ -158,13 +161,19 @@ export async function ingestMediaFile(
       trimEnd: 4,
       fitMode: 'blur',
       kenBurns: 'auto',
+      kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
       filter: 'none',
       muted: true,
       volume: 1,
       transitionOut: 'fade',
       transitionDuration: 0.7,
-      caption: { ...DEFAULT_CAPTION },
-      takenAt,
+      caption: {
+        ...DEFAULT_CAPTION,
+        showLocationBadge: Boolean(locationName),
+      },
+      takenAt: exif.takenAt,
+      gps: exif.gps,
+      locationName,
       width,
       height,
     };
@@ -184,7 +193,7 @@ export async function ingestMediaFile(
       width,
       height,
       duration: safeDur,
-      takenAt,
+      takenAt: exif.takenAt,
       size: file.size,
       createdAt: Date.now(),
     };
@@ -201,13 +210,14 @@ export async function ingestMediaFile(
       trimEnd: safeDur,
       fitMode: 'blur',
       kenBurns: 'none',
+      kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
       filter: 'none',
       muted: false,
       volume: 0.85,
       transitionOut: 'fade',
       transitionDuration: 0.6,
       caption: { ...DEFAULT_CAPTION },
-      takenAt,
+      takenAt: exif.takenAt,
       width,
       height,
     };
@@ -217,7 +227,8 @@ export async function ingestMediaFile(
 }
 
 /**
- * Creates a ready-to-explore sample memory project using bundled high-res photographs.
+ * Creates a ready-to-explore sample memory project showcasing upbeat music,
+ * EXIF date & location badges, 9-grid captions, and custom Ken Burns.
  */
 export async function createDemoProject(): Promise<ProjectData> {
   const projectId = generateId('proj');
@@ -228,7 +239,10 @@ export async function createDemoProject(): Promise<ProjectData> {
       name: '晨光咖啡館',
       caption: '週末早上的第一杯拿鐵，陽光剛剛好',
       takenAt: new Date(2026, 7, 15, 9, 30).getTime(),
+      gps: { lat: 22.2865, lng: 114.1502 },
+      locationName: '香港・上環',
       kenBurns: 'zoom-in' as const,
+      position: 'bottom-center' as const,
       transitionOut: 'fade' as const,
     },
     {
@@ -236,7 +250,10 @@ export async function createDemoProject(): Promise<ProjectData> {
       name: '海邊木棧道',
       caption: '沿著海岸線慢慢走，吹著最舒服的海風',
       takenAt: new Date(2026, 7, 15, 14, 20).getTime(),
-      kenBurns: 'pan-right' as const,
+      gps: { lat: 22.2305, lng: 114.2521 },
+      locationName: '香港・石澳',
+      kenBurns: 'custom' as const,
+      position: 'bottom-left' as const,
       transitionOut: 'slide-left' as const,
     },
     {
@@ -244,7 +261,10 @@ export async function createDemoProject(): Promise<ProjectData> {
       name: '海港日落散步',
       caption: '把今天的金色晚霞，留在這段回憶裡',
       takenAt: new Date(2026, 7, 15, 18, 45).getTime(),
+      gps: { lat: 22.2974, lng: 114.1722 },
+      locationName: '香港・尖沙咀海濱',
       kenBurns: 'zoom-out' as const,
+      position: 'bottom-right' as const,
       transitionOut: 'none' as const,
     },
   ];
@@ -271,6 +291,8 @@ export async function createDemoProject(): Promise<ProjectData> {
       width,
       height,
       takenAt: s.takenAt,
+      gps: s.gps,
+      locationName: s.locationName,
       size: blob.size,
       createdAt: Date.now(),
     };
@@ -286,6 +308,14 @@ export async function createDemoProject(): Promise<ProjectData> {
       trimEnd: 4.5,
       fitMode: 'cover',
       kenBurns: s.kenBurns,
+      kenBurnsCustom: {
+        startScale: 1.08,
+        startX: -65,
+        startY: 20,
+        endScale: 1.24,
+        endX: 65,
+        endY: -20,
+      },
       filter: 'none',
       muted: true,
       volume: 1,
@@ -297,11 +327,16 @@ export async function createDemoProject(): Promise<ProjectData> {
         font: 'serif',
         fontSize: 40,
         bgStyle: 'pill',
-        position: 'bottom',
+        position: s.position,
+        offsetX: 0,
+        offsetY: 0,
         animation: i === 1 ? 'slide-up' : 'fade',
         showDateBadge: true,
+        showLocationBadge: true,
       },
       takenAt: s.takenAt,
+      gps: s.gps,
+      locationName: s.locationName,
       width,
       height,
     });
@@ -316,15 +351,15 @@ export async function createDemoProject(): Promise<ProjectData> {
     audioTrack: {
       id: generateId('audio'),
       sourceType: 'builtin',
-      builtinId: 'warm-piano',
-      name: '晨光微風・溫馨鋼琴',
-      duration: 32,
+      builtinId: 'happy-ukulele',
+      name: '夏日烏克麗麗・輕快陽光',
+      duration: 17.143,
       startOffset: 0,
       trimStart: 0,
-      trimEnd: 32,
+      trimEnd: 17.143,
       loop: true,
       volume: 0.72,
-      fadeIn: 1.2,
+      fadeIn: 1.0,
       fadeOut: 2.0,
       duckOnVideoAudio: true,
     },

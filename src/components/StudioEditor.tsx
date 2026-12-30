@@ -421,6 +421,36 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     });
   };
 
+  const handleToggleAllLocationBadges = () => {
+    setProject((prev) => {
+      const withLoc = prev.clips.filter((c) => Boolean(c.locationName?.trim()));
+      const allOn = withLoc.length > 0 && withLoc.every((c) => Boolean(c.caption.showLocationBadge));
+      return {
+        ...prev,
+        clips: prev.clips.map((c) =>
+          c.locationName?.trim()
+            ? { ...c, caption: { ...c.caption, showLocationBadge: !allOn } }
+            : c
+        ),
+      };
+    });
+  };
+
+  const handlePreviewClipProgress = (clipId: string, progress: number) => {
+    setIsPlaying(false);
+    const slot = layoutRef.current.slots.find((s) => s.clip.id === clipId);
+    if (!slot) return;
+    const safeEnd =
+      slot.effectiveTransitionOut > 0
+        ? Math.max(slot.start + 0.1, slot.end - slot.effectiveTransitionOut - 0.04)
+        : slot.end - 0.04;
+    const target =
+      progress >= 0.9
+        ? safeEnd
+        : slot.start + clamp(progress, 0, 1) * slot.duration;
+    setCurrentTime(clamp(target, 0, Math.max(0, layoutRef.current.totalDuration)));
+  };
+
   const handleUpdateClip = (clipId: string, updater: (clip: ClipItem) => ClipItem) => {
     setProject((prev) => ({
       ...prev,
@@ -698,6 +728,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           }}
           onSortByDate={handleSortByDate}
           onToggleAllDateBadges={handleToggleAllDateBadges}
+          onToggleAllLocationBadges={handleToggleAllLocationBadges}
           onAuditionBuiltin={(id) => void handleAuditionBuiltin(id)}
           onApplyBuiltinTrack={handleApplyBuiltinTrack}
           onUploadAudio={(file) => void handleUploadAudio(file)}
@@ -720,12 +751,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         <InspectorPanel
           selection={selection}
           clips={project.clips}
+          thumbUrls={thumbUrls}
           audioTrack={project.audioTrack}
           globalFilter={project.globalFilter}
           onUpdateClip={handleUpdateClip}
           onDuplicateClip={handleDuplicateClip}
           onMoveClip={handleMoveClip}
           onDeleteClip={handleDeleteClip}
+          onPreviewClipProgress={handlePreviewClipProgress}
           onApplyTransitionToAll={handleApplyTransitionToAll}
           onUpdateAudio={(updater) =>
             setProject((prev) =>
@@ -740,6 +773,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onChangeGlobalFilter={(filter: ColorFilter) =>
             setProject((prev) => ({ ...prev, globalFilter: filter }))
           }
+          onNotify={onNotify}
         />
       </main>
 

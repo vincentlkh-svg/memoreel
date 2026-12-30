@@ -3,9 +3,14 @@ import type {
   ColorFilter,
   KenBurnsType,
 } from '../types';
-import { FILTER_CSS_MAP, FONT_FAMILY_MAP } from '../types';
+import {
+  DEFAULT_KEN_BURNS_CUSTOM,
+  FILTER_CSS_MAP,
+  FONT_FAMILY_MAP,
+  normalizeCaptionPosition,
+} from '../types';
 import type { ActiveFrameState } from '../utils/timeline';
-import { formatDateShort } from '../utils/format';
+import { clamp, formatDateShort } from '../utils/format';
 
 export type DrawableMedia = HTMLImageElement | HTMLVideoElement | ImageBitmap | HTMLCanvasElement;
 
@@ -27,9 +32,18 @@ function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 }
 
+function easeInOutSine(t: number): number {
+  return -(Math.cos(Math.PI * t) - 1) / 2;
+}
+
 function resolveKenBurns(kb: KenBurnsType, clipIndex: number): Exclude<KenBurnsType, 'auto'> {
   if (kb !== 'auto') return kb;
-  const cycle: Array<Exclude<KenBurnsType, 'auto'>> = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
+  const cycle: Array<Exclude<KenBurnsType, 'auto' | 'custom' | 'none'>> = [
+    'zoom-in',
+    'pan-right',
+    'zoom-out',
+    'pan-left',
+  ];
   return cycle[clipIndex % cycle.length];
 }
 
@@ -79,6 +93,104 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
+/**
+ * Draws a crisp vector map-pin icon so location badges render cleanly across all OSes and MP4 export.
+ */
+function drawMapPinIcon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  color: string
+) {
+  ctx.save();
+  ctx.fillStyle = color;
+  const r = size * 0.36;
+  ctx.beginPath();
+  ctx.arc(cx, cy - size * 0.12, r, Math.PI * 0.85, Math.PI * 2.15, false);
+  ctx.lineTo(cx, cy + size * 0.48);
+  ctx.closePath();
+  ctx.fill();
+
+  // Inner cutout dot
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+  ctx.beginPath();
+  ctx.arc(cx, cy - size * 0.12, r * 0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+interface KenBurnsTransform {
+  scale: number;
+  // Normalized focus coordinates (-1..+1): -1 focuses far left/top of image, +1 focuses far right/bottom
+  focusX: number;
+  focusY: number;
+  isCustom: boolean;
+}
+
+function computeKenBurnsTransform(
+  clip: ClipItem,
+  clipIndex: number,
+  progress: number
+): KenBurnsTransform {
+  const kbType =
+    clip.type === 'video' && clip.kenBurns === 'auto'
+      ? 'none'
+      : resolveKenBurns(clip.kenBurns, clipIndex);
+
+  if (kbType === 'custom') {
+    const cfg = clip.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM;
+    const ep = easeInOutSine(clamp(progress, 0, 1));
+    const scale = cfg.startScale + (cfg.endScale - cfg.startScale) * ep;
+    const focusX = (cfg.startX + (cfg.endX - cfg.startX) * ep) / 100;
+    const focusY = (cfg.startY + (cfg.endY - cfg.startY) * ep) / 100;
+    return {
+      scale: clamp(scale, 1, 2.0),
+      focusX: clamp(focusX, -1, 1),
+      focusY: clamp(focusY, -1, 1),
+      isCustom: true,
+    };
+  }
+
+  if (kbType === 'zoom-in') {
+    return { scale: 1.0 + 0.11 * progress, focusX: 0, focusY: 0, isCustom: false };
+  }
+  if (kbType === 'zoom-out') {
+    return { scale: 1.11 - 0.11 * progress, focusX: 0, focusY: 0, isCustom: false };
+  }
+  if (kbType === 'pan-left') {
+    return { scale: 1.12, focusX: 0.7 - 1.4 * progress, focusY: 0, isCustom: false };
+  }
+  if (kbType === 'pan-right') {
+    return { scale: 1.12, focusX: -0.7 + 1.4 * progress, focusY: 0, isCustom: false };
+  }
+  return { scale: 1, focusX: 0, focusY: 0, isCustom: false };
+}
+
+/**
+ * Computes image draw rect inside a target box (boxX, boxY, boxW, boxH) with Ken Burns scale & focus
+ * safely clamped so no unintended black gaps appear at image edges.
+ */
+function computeDrawRect(
+  sw: number,
+  sh: number,
+  baseScale: number,
+  boxX: number,
+  boxY: number,
+  boxW: number,
+  boxH: number,
+  kb: KenBurnsTransform
+) {
+  const drawW = sw * baseScale * kb.scale;
+  const drawH = sh * baseScale * kb.scale;
+  const maxShiftX = Math.max(0, (drawW - boxW) / 2);
+  const maxShiftY = Math.max(0, (drawH - boxH) / 2);
+  // Negative focusX means user wants to look toward the LEFT side of photo -> shift image RIGHT (+maxShiftX)
+  const dx = boxX + (boxW - drawW) / 2 - kb.focusX * maxShiftX;
+  const dy = boxY + (boxH - drawH) / 2 - kb.focusY * maxShiftY;
+  return { dx, dy, drawW, drawH };
+}
+
 export function drawSingleClipToCanvas(
   ctx: CanvasRenderingContext2D,
   media: DrawableMedia | null,
@@ -92,7 +204,6 @@ export function drawSingleClipToCanvas(
   captionAlphaMul = 1
 ) {
   ctx.save();
-  // Clean base background
   ctx.fillStyle = clip.fitMode === 'frame' ? '#F6F4EF' : '#0F1115';
   ctx.fillRect(0, 0, width, height);
 
@@ -101,41 +212,17 @@ export function drawSingleClipToCanvas(
     const activeFilter = clip.filter !== 'none' ? clip.filter : globalFilter;
     const filterCss = FILTER_CSS_MAP[activeFilter] ?? 'none';
 
-    // Ken Burns parameters (smooth cinema motion)
-    const kbType = clip.type === 'video' && clip.kenBurns === 'auto'
-      ? 'none'
-      : resolveKenBurns(clip.kenBurns, clipIndex);
-
-    let kbScale = 1;
-    let kbOffsetX = 0; // fraction of canvas width
-    let kbOffsetY = 0;
-
-    if (kbType === 'zoom-in') {
-      kbScale = 1.0 + 0.11 * progress;
-    } else if (kbType === 'zoom-out') {
-      kbScale = 1.11 - 0.11 * progress;
-    } else if (kbType === 'pan-left') {
-      kbScale = 1.1;
-      kbOffsetX = 0.035 - 0.07 * progress;
-    } else if (kbType === 'pan-right') {
-      kbScale = 1.1;
-      kbOffsetX = -0.035 + 0.07 * progress;
-    }
-
+    const kb = computeKenBurnsTransform(clip, clipIndex, progress);
     const coverScale = Math.max(width / sw, height / sh);
     const containScale = Math.min(width / sw, height / sh);
 
     if (clip.fitMode === 'cover') {
       ctx.save();
       ctx.filter = filterCss;
-      const drawW = sw * coverScale * kbScale;
-      const drawH = sh * coverScale * kbScale;
-      const dx = (width - drawW) / 2 + kbOffsetX * width;
-      const dy = (height - drawH) / 2 + kbOffsetY * height;
+      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, 0, 0, width, height, kb);
       ctx.drawImage(media, dx, dy, drawW, drawH);
       ctx.restore();
     } else if (clip.fitMode === 'blur') {
-      // Soft ambient blurred backdrop
       ctx.save();
       const blurPx = Math.max(14, Math.round(Math.min(width, height) * 0.032));
       ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.1)`.trim();
@@ -144,7 +231,6 @@ export function drawSingleClipToCanvas(
       ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
       ctx.restore();
 
-      // Crisp centered foreground with Ken Burns clipped cleanly inside its frame
       const fgW = sw * containScale;
       const fgH = sh * containScale;
       const fgX = (width - fgW) / 2;
@@ -163,14 +249,10 @@ export function drawSingleClipToCanvas(
       ctx.rect(fgX, fgY, fgW, fgH);
       ctx.clip();
       ctx.filter = filterCss;
-      const innerW = fgW * kbScale;
-      const innerH = fgH * kbScale;
-      const innerX = fgX + (fgW - innerW) / 2 + kbOffsetX * fgW;
-      const innerY = fgY + (fgH - innerH) / 2 + kbOffsetY * fgH;
-      ctx.drawImage(media, innerX, innerY, innerW, innerH);
+      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
+      ctx.drawImage(media, dx, dy, drawW, drawH);
       ctx.restore();
     } else {
-      // Gallery / polaroid clean minimal mat frame
       const pad = Math.round(Math.min(width, height) * 0.065);
       const availW = width - pad * 2;
       const availH = height - pad * 2;
@@ -194,44 +276,82 @@ export function drawSingleClipToCanvas(
       drawRoundedRect(ctx, fgX, fgY, fgW, fgH, radius);
       ctx.clip();
       ctx.filter = filterCss;
-      const innerW = fgW * kbScale;
-      const innerH = fgH * kbScale;
-      const innerX = fgX + (fgW - innerW) / 2 + kbOffsetX * fgW;
-      const innerY = fgY + (fgH - innerH) / 2 + kbOffsetY * fgH;
-      ctx.drawImage(media, innerX, innerY, innerW, innerH);
+      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
+      ctx.drawImage(media, dx, dy, drawW, drawH);
       ctx.restore();
     }
   }
 
-  // Draw optional EXIF Date Badge
+  // Draw optional EXIF Date & Location Badges at top-left
   const refUnit = Math.min(width, height) / 1080;
-  if (clip.caption.showDateBadge && clip.takenAt) {
-    const dateLabel = formatDateShort(clip.takenAt);
-    if (dateLabel) {
-      ctx.save();
-      const badgeFontSize = Math.max(13, Math.round(28 * refUnit));
-      ctx.font = `600 ${badgeFontSize}px "Inter", "Noto Sans TC", sans-serif`;
-      const textWidth = ctx.measureText(dateLabel).width;
-      const padX = Math.round(20 * refUnit);
-      const padY = Math.round(10 * refUnit);
-      const bx = Math.round(42 * refUnit);
-      const by = Math.round(42 * refUnit);
-      const bw = textWidth + padX * 2;
-      const bh = badgeFontSize + padY * 2;
+  const dateLabel =
+    clip.caption.showDateBadge && clip.takenAt ? formatDateShort(clip.takenAt) : '';
+  const locLabel =
+    clip.caption.showLocationBadge && clip.locationName?.trim()
+      ? clip.locationName.trim()
+      : '';
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.52)';
-      drawRoundedRect(ctx, bx, by, bw, bh, bh / 2);
+  if (dateLabel || locLabel) {
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, captionAlphaMul));
+    const badgeFontSize = Math.max(13, Math.round(27 * refUnit));
+    ctx.font = `600 ${badgeFontSize}px "Inter", "Noto Sans TC", sans-serif`;
+    const padX = Math.round(18 * refUnit);
+    const padY = Math.round(10 * refUnit);
+    const gap = Math.round(12 * refUnit);
+    const startX = Math.round(40 * refUnit);
+    let cursorX = startX;
+    let cursorY = Math.round(40 * refUnit);
+    const bh = badgeFontSize + padY * 2;
+
+    if (dateLabel) {
+      const tw = ctx.measureText(dateLabel).width;
+      const bw = tw + padX * 2;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.54)';
+      drawRoundedRect(ctx, cursorX, cursorY, bw, bh, bh / 2);
       ctx.fill();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(dateLabel, bx + padX, by + bh / 2 + 1);
-      ctx.restore();
+      ctx.fillText(dateLabel, cursorX + padX, cursorY + bh / 2 + 1);
+      cursorX += bw + gap;
     }
+
+    if (locLabel) {
+      const iconSize = Math.round(badgeFontSize * 0.88);
+      const iconGap = Math.round(8 * refUnit);
+      const tw = ctx.measureText(locLabel).width;
+      const bw = tw + padX * 2 + iconSize + iconGap;
+
+      // Wrap to second row cleanly on narrow portrait screens if needed
+      if (cursorX + bw > width - startX && cursorX > startX) {
+        cursorX = startX;
+        cursorY += bh + Math.round(10 * refUnit);
+      }
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.54)';
+      drawRoundedRect(ctx, cursorX, cursorY, bw, bh, bh / 2);
+      ctx.fill();
+
+      drawMapPinIcon(
+        ctx,
+        cursorX + padX + iconSize * 0.45,
+        cursorY + bh / 2,
+        iconSize,
+        '#93C5FD'
+      );
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(locLabel, cursorX + padX + iconSize + iconGap, cursorY + bh / 2 + 1);
+    }
+
+    ctx.restore();
   }
 
-  // Draw Caption text with animation
+  // Draw Caption text with 9-grid layout, fine-tune X/Y offsets, and animation
   const rawText = clip.caption.text.trim();
   if (rawText) {
     ctx.save();
@@ -240,7 +360,7 @@ export function drawSingleClipToCanvas(
     const exitDur = Math.min(0.4, clip.duration * 0.2);
 
     let alpha = 1;
-    let offsetY = 0;
+    let animOffsetY = 0;
     let displayText = rawText;
 
     if (anim === 'fade') {
@@ -252,16 +372,19 @@ export function drawSingleClipToCanvas(
       if (localTime < enterDur) {
         const p = easeOutCubic(localTime / enterDur);
         alpha = p;
-        offsetY = (1 - p) * 32 * refUnit;
+        animOffsetY = (1 - p) * 32 * refUnit;
       } else if (localTime > clip.duration - exitDur) {
         const p = easeOutCubic(Math.max(0, (clip.duration - localTime) / exitDur));
         alpha = p;
-        offsetY = -(1 - p) * 14 * refUnit;
+        animOffsetY = -(1 - p) * 14 * refUnit;
       }
     } else if (anim === 'typewriter') {
       const typeDur = Math.min(2.2, Math.max(0.6, clip.duration * 0.55));
       const chars = Array.from(rawText);
-      const count = Math.max(1, Math.min(chars.length, Math.ceil((localTime / typeDur) * chars.length)));
+      const count = Math.max(
+        1,
+        Math.min(chars.length, Math.ceil((localTime / typeDur) * chars.length))
+      );
       displayText = chars.slice(0, count).join('');
       if (localTime > clip.duration - exitDur) {
         alpha = easeOutCubic(Math.max(0, (clip.duration - localTime) / exitDur));
@@ -272,10 +395,13 @@ export function drawSingleClipToCanvas(
     const fontSize = Math.max(16, Math.round(clip.caption.fontSize * refUnit));
     const fontFamily = FONT_FAMILY_MAP[clip.caption.font] ?? FONT_FAMILY_MAP.sans;
     ctx.font = `600 ${fontSize}px ${fontFamily}`;
-    ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const maxTextWidth = width * 0.74;
+    const gridPos = normalizeCaptionPosition(clip.caption.position);
+    const [row, col] = gridPos.split('-') as ['top' | 'middle' | 'bottom', 'left' | 'center' | 'right'];
+
+    const marginX = Math.round(width * 0.065);
+    const maxTextWidth = col === 'center' ? width * 0.74 : width * 0.72;
     const lines = wrapTextLines(ctx, displayText, maxTextWidth);
     const lineHeight = fontSize * 1.4;
     const blockHeight = lines.length * lineHeight;
@@ -285,16 +411,30 @@ export function drawSingleClipToCanvas(
       maxLineWidth = Math.max(maxLineWidth, ctx.measureText(line).width);
     }
 
-    let centerY = height * 0.84;
-    if (clip.caption.position === 'top') centerY = height * 0.16;
-    else if (clip.caption.position === 'center') centerY = height * 0.5;
-    centerY += offsetY;
-
     const padX = Math.round(28 * refUnit);
     const padY = Math.round(16 * refUnit);
     const bgW = Math.min(width * 0.9, maxLineWidth + padX * 2);
     const bgH = blockHeight + padY * 2;
-    const bgX = (width - bgW) / 2;
+
+    // 9-grid base anchor
+    let baseCenterY = height * 0.84;
+    if (row === 'top') baseCenterY = height * 0.16;
+    else if (row === 'middle') baseCenterY = height * 0.5;
+
+    let baseBgX = (width - bgW) / 2;
+    if (col === 'left') baseBgX = marginX;
+    else if (col === 'right') baseBgX = width - marginX - bgW;
+
+    // Apply user fine-tune offsets (% of canvas width / height)
+    const userDx = ((clip.caption.offsetX ?? 0) / 100) * width;
+    const userDy = ((clip.caption.offsetY ?? 0) / 100) * height;
+
+    const bgX = clamp(baseBgX + userDx, Math.round(12 * refUnit), Math.max(12, width - bgW - 12 * refUnit));
+    const centerY = clamp(
+      baseCenterY + userDy + animOffsetY,
+      bgH / 2 + 12 * refUnit,
+      height - bgH / 2 - 12 * refUnit
+    );
     const bgY = centerY - bgH / 2;
 
     if (clip.caption.bgStyle === 'pill') {
@@ -318,9 +458,21 @@ export function drawSingleClipToCanvas(
         ? '#111827'
         : clip.caption.color;
 
+    let textAnchorX = bgX + bgW / 2;
+    if (col === 'left') {
+      ctx.textAlign = 'left';
+      textAnchorX = bgX + padX;
+    } else if (col === 'right') {
+      ctx.textAlign = 'right';
+      textAnchorX = bgX + bgW - padX;
+    } else {
+      ctx.textAlign = 'center';
+      textAnchorX = bgX + bgW / 2;
+    }
+
     const startY = centerY - blockHeight / 2 + lineHeight / 2;
     for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], width / 2, startY + i * lineHeight);
+      ctx.fillText(lines[i], textAnchorX, startY + i * lineHeight);
     }
 
     ctx.restore();
@@ -389,7 +541,6 @@ export class FrameCompositor {
     }
 
     const p = transition.progress;
-    // Fade outgoing caption out cleanly before incoming caption fades in so text never collides
     const outCaptionMul = Math.max(0, 1 - p * 2.4);
     const inCaptionMul = Math.max(0, Math.min(1, (p - 0.55) / 0.45));
 

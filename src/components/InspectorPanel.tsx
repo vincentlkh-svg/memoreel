@@ -1,10 +1,14 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   ArrowRight,
   Calendar,
   Copy,
+  Globe,
+  MapPin,
   Music,
+  RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
@@ -17,29 +21,35 @@ import type {
   CaptionAnimation,
   CaptionBgStyle,
   CaptionFont,
-  CaptionPosition,
+  CaptionGridPosition,
   ClipItem,
   ColorFilter,
   FitMode,
+  KenBurnsCustomConfig,
   KenBurnsType,
   SelectionTarget,
   TransitionType,
 } from '../types';
-import { formatDateShort } from '../utils/format';
+import { DEFAULT_KEN_BURNS_CUSTOM, normalizeCaptionPosition } from '../types';
+import { clamp, formatDateShort } from '../utils/format';
+import { reverseGeocodeOnline } from '../utils/location';
 
 interface InspectorPanelProps {
   selection: SelectionTarget;
   clips: ClipItem[];
+  thumbUrls: Record<string, string>;
   audioTrack: AudioTrackConfig | null;
   globalFilter: ColorFilter;
   onUpdateClip: (clipId: string, updater: (clip: ClipItem) => ClipItem) => void;
   onDuplicateClip: (clipId: string) => void;
   onMoveClip: (clipId: string, delta: -1 | 1) => void;
   onDeleteClip: (clipId: string) => void;
+  onPreviewClipProgress: (clipId: string, progress: number) => void;
   onApplyTransitionToAll: (type: TransitionType, duration: number) => void;
   onUpdateAudio: (updater: (audio: AudioTrackConfig) => AudioTrackConfig) => void;
   onRemoveAudio: () => void;
   onChangeGlobalFilter: (filter: ColorFilter) => void;
+  onNotify: (msg: string) => void;
 }
 
 const TRANSITION_OPTIONS: Array<{ value: TransitionType; label: string }> = [
@@ -57,7 +67,20 @@ const KEN_BURNS_OPTIONS: Array<{ value: KenBurnsType; label: string }> = [
   { value: 'zoom-out', label: '緩慢拉遠' },
   { value: 'pan-left', label: '向左平移' },
   { value: 'pan-right', label: '向右平移' },
+  { value: 'custom', label: '自訂運鏡' },
   { value: 'none', label: '靜止' },
+];
+
+const NINE_GRID_OPTIONS: Array<{ value: CaptionGridPosition; label: string }> = [
+  { value: 'top-left', label: '左上' },
+  { value: 'top-center', label: '正上' },
+  { value: 'top-right', label: '右上' },
+  { value: 'middle-left', label: '左中' },
+  { value: 'middle-center', label: '正中' },
+  { value: 'middle-right', label: '右中' },
+  { value: 'bottom-left', label: '左下' },
+  { value: 'bottom-center', label: '正下' },
+  { value: 'bottom-right', label: '右下' },
 ];
 
 const FILTER_OPTIONS: Array<{ value: ColorFilter; label: string }> = [
@@ -80,17 +103,23 @@ const COLOR_SWATCHES = ['#FFFFFF', '#FEF3C7', '#FDE68A', '#111827', '#1E3A8A', '
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selection,
   clips,
+  thumbUrls,
   audioTrack,
   globalFilter,
   onUpdateClip,
   onDuplicateClip,
   onMoveClip,
   onDeleteClip,
+  onPreviewClipProgress,
   onApplyTransitionToAll,
   onUpdateAudio,
   onRemoveAudio,
   onChangeGlobalFilter,
+  onNotify,
 }) => {
+  const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
+  const kbPadRef = useRef<HTMLDivElement | null>(null);
+
   // 1. Audio Inspector
   if (selection?.kind === 'audio' && audioTrack) {
     const maxAudioDur = Math.max(1, audioTrack.duration);
@@ -327,6 +356,76 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const clip = clipIdx >= 0 ? clips[clipIdx] : null;
     if (clip) {
       const srcDur = clip.sourceDuration ?? clip.duration;
+      const gridPos = normalizeCaptionPosition(clip.caption.position);
+      const offsetX = clip.caption.offsetX ?? 0;
+      const offsetY = clip.caption.offsetY ?? 0;
+      const kbCustom: KenBurnsCustomConfig = clip.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM;
+
+      const updateKbCustom = (patch: Partial<KenBurnsCustomConfig>) => {
+        onUpdateClip(clip.id, (c) => ({
+          ...c,
+          kenBurns: 'custom',
+          kenBurnsCustom: {
+            ...(c.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM),
+            ...patch,
+          },
+        }));
+      };
+
+      const startDragKbPoint = (e: React.PointerEvent, point: 'start' | 'end') => {
+        e.stopPropagation();
+        e.preventDefault();
+        const pad = kbPadRef.current;
+        if (!pad) return;
+
+        const applyFromEvent = (clientX: number, clientY: number) => {
+          const rect = pad.getBoundingClientRect();
+          const nx = clamp(((clientX - rect.left) / rect.width) * 200 - 100, -100, 100);
+          const ny = clamp(((clientY - rect.top) / rect.height) * 200 - 100, -100, 100);
+          if (point === 'start') {
+            updateKbCustom({ startX: Math.round(nx), startY: Math.round(ny) });
+            onPreviewClipProgress(clip.id, 0.02);
+          } else {
+            updateKbCustom({ endX: Math.round(nx), endY: Math.round(ny) });
+            onPreviewClipProgress(clip.id, 0.98);
+          }
+        };
+
+        applyFromEvent(e.clientX, e.clientY);
+        const onMove = (ev: PointerEvent) => applyFromEvent(ev.clientX, ev.clientY);
+        const onUp = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      };
+
+      const handleOnlineGeocode = async () => {
+        if (!clip.gps) return;
+        setResolvingLocId(clip.id);
+        try {
+          const resolved = await reverseGeocodeOnline(clip.gps);
+          if (resolved) {
+            onUpdateClip(clip.id, (c) => ({
+              ...c,
+              locationName: resolved,
+              caption: { ...c.caption, showLocationBadge: true },
+            }));
+            onNotify(`已解析拍攝地點：${resolved}`);
+          } else {
+            onNotify('未能解析詳細街道名稱，可自行輸入地點');
+          }
+        } finally {
+          setResolvingLocId(null);
+        }
+      };
+
+      const startPctX = (kbCustom.startX + 100) / 2;
+      const startPctY = (kbCustom.startY + 100) / 2;
+      const endPctX = (kbCustom.endX + 100) / 2;
+      const endPctY = (kbCustom.endY + 100) / 2;
+
       return (
         <aside className="panel panel-right">
           <div className="inspector-header">
@@ -478,6 +577,78 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             )}
 
+            {/* Date & Location Metadata */}
+            <div className="inspector-section">
+              <div className="field-label">
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <MapPin size={13} />
+                  拍攝日期與地點（EXIF）
+                </span>
+              </div>
+
+              <div className="toggle-row">
+                <span style={{ fontSize: 12.5 }}>
+                  左上角顯示拍攝日期
+                  {clip.takenAt ? `（${formatDateShort(clip.takenAt)}）` : ''}
+                </span>
+                <button
+                  type="button"
+                  className={`switch ${clip.caption.showDateBadge ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      caption: { ...c.caption, showDateBadge: !c.caption.showDateBadge },
+                    }))
+                  }
+                />
+              </div>
+
+              <div className="toggle-row" style={{ marginTop: 4 }}>
+                <span style={{ fontSize: 12.5 }}>左上角顯示拍攝地點</span>
+                <button
+                  id="toggle-location-badge"
+                  type="button"
+                  className={`switch ${clip.caption.showLocationBadge ? 'on' : ''}`}
+                  onClick={() =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      caption: {
+                        ...c.caption,
+                        showLocationBadge: !c.caption.showLocationBadge,
+                      },
+                    }))
+                  }
+                />
+              </div>
+
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <input
+                  id="input-location-name"
+                  className="input-control"
+                  placeholder="自動讀取或手動輸入地點（如 香港・中環）"
+                  value={clip.locationName ?? ''}
+                  onChange={(e) =>
+                    onUpdateClip(clip.id, (c) => ({
+                      ...c,
+                      locationName: e.target.value,
+                    }))
+                  }
+                />
+                {clip.gps && (
+                  <button
+                    className="btn btn-secondary btn-sm"
+                    style={{ height: 34, flexShrink: 0 }}
+                    title="根據 EXIF GPS 線上解析更精細的景點／街道名稱"
+                    disabled={resolvingLocId === clip.id}
+                    onClick={() => void handleOnlineGeocode()}
+                  >
+                    <Globe size={13} />
+                    {resolvingLocId === clip.id ? '解析中' : '精準定位'}
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Caption */}
             <div className="inspector-section">
               <div className="field-label">
@@ -485,26 +656,49 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <Type size={13} />
                   回憶字幕 Caption
                 </span>
-                {clip.takenAt && (
-                  <button
-                    className="chip-btn"
-                    style={{ padding: '2px 8px', fontSize: 11 }}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: {
-                          ...c.caption,
-                          text: c.caption.text
-                            ? `${c.caption.text} ${formatDateShort(c.takenAt)}`
-                            : formatDateShort(c.takenAt),
-                        },
-                      }))
-                    }
-                  >
-                    <Calendar size={11} />
-                    插入拍攝日期
-                  </button>
-                )}
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {clip.takenAt && (
+                    <button
+                      className="chip-btn"
+                      style={{ padding: '2px 7px', fontSize: 11 }}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => ({
+                          ...c,
+                          caption: {
+                            ...c.caption,
+                            text: c.caption.text
+                              ? `${c.caption.text} ${formatDateShort(c.takenAt)}`
+                              : formatDateShort(c.takenAt),
+                          },
+                        }))
+                      }
+                    >
+                      <Calendar size={10} />
+                      日期
+                    </button>
+                  )}
+                  {clip.locationName?.trim() && (
+                    <button
+                      id="btn-insert-location"
+                      className="chip-btn"
+                      style={{ padding: '2px 7px', fontSize: 11 }}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => ({
+                          ...c,
+                          caption: {
+                            ...c.caption,
+                            text: c.caption.text
+                              ? `${c.caption.text} · ${c.locationName}`
+                              : c.locationName ?? '',
+                          },
+                        }))
+                      }
+                    >
+                      <MapPin size={10} />
+                      地點
+                    </button>
+                  )}
+                </div>
               </div>
 
               <textarea
@@ -520,18 +714,104 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
               />
 
-              <div className="toggle-row" style={{ marginTop: 10 }}>
-                <span style={{ fontSize: 12.5 }}>左上角顯示拍攝日期標記</span>
-                <button
-                  type="button"
-                  className={`switch ${clip.caption.showDateBadge ? 'on' : ''}`}
-                  onClick={() =>
-                    onUpdateClip(clip.id, (c) => ({
-                      ...c,
-                      caption: { ...c.caption, showDateBadge: !c.caption.showDateBadge },
-                    }))
-                  }
-                />
+              {/* 9-Grid Position Matrix */}
+              <div className="field-label" style={{ marginTop: 12 }}>
+                <span>九宮格位置</span>
+                <span className="field-value">
+                  {NINE_GRID_OPTIONS.find((o) => o.value === gridPos)?.label}
+                </span>
+              </div>
+              <div className="nine-grid-picker" role="group" aria-label="字幕九宮格位置">
+                {NINE_GRID_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    id={`btn-pos-${opt.value}`}
+                    type="button"
+                    className={`nine-grid-cell ${gridPos === opt.value ? 'active' : ''}`}
+                    onClick={() =>
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        caption: { ...c.caption, position: opt.value },
+                      }))
+                    }
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Fine-tune X/Y Position Sliders */}
+              <div className="finetune-box">
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    位置微調
+                  </span>
+                  {(offsetX !== 0 || offsetY !== 0) && (
+                    <button
+                      id="btn-reset-caption-offset"
+                      type="button"
+                      className="chip-btn"
+                      style={{ padding: '2px 7px', fontSize: 11 }}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => ({
+                          ...c,
+                          caption: { ...c.caption, offsetX: 0, offsetY: 0 },
+                        }))
+                      }
+                    >
+                      <RotateCcw size={10} />
+                      重設
+                    </button>
+                  )}
+                </div>
+
+                <div>
+                  <div className="field-label" style={{ marginBottom: 4 }}>
+                    <span style={{ fontWeight: 500, fontSize: 11.5 }}>水平微調 X</span>
+                    <span className="field-value tabular">
+                      {offsetX > 0 ? `+${offsetX}%` : `${offsetX}%`}
+                    </span>
+                  </div>
+                  <input
+                    id="slider-caption-offset-x"
+                    type="range"
+                    className="range-slider"
+                    min={-35}
+                    max={35}
+                    step={1}
+                    value={offsetX}
+                    onChange={(e) =>
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        caption: { ...c.caption, offsetX: Number(e.target.value) },
+                      }))
+                    }
+                  />
+                </div>
+
+                <div>
+                  <div className="field-label" style={{ marginBottom: 4 }}>
+                    <span style={{ fontWeight: 500, fontSize: 11.5 }}>垂直微調 Y</span>
+                    <span className="field-value tabular">
+                      {offsetY > 0 ? `+${offsetY}%` : `${offsetY}%`}
+                    </span>
+                  </div>
+                  <input
+                    id="slider-caption-offset-y"
+                    type="range"
+                    className="range-slider"
+                    min={-35}
+                    max={35}
+                    step={1}
+                    value={offsetY}
+                    onChange={(e) =>
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        caption: { ...c.caption, offsetY: Number(e.target.value) },
+                      }))
+                    }
+                  />
+                </div>
               </div>
 
               <div className="field-label" style={{ marginTop: 12 }}>
@@ -550,32 +830,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                   >
                     {f.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>位置</span>
-              </div>
-              <div className="option-grid-3">
-                {(
-                  [
-                    ['top', '上方'],
-                    ['center', '置中'],
-                    ['bottom', '下方'],
-                  ] as Array<[CaptionPosition, string]>
-                ).map(([pos, label]) => (
-                  <button
-                    key={pos}
-                    className={`option-pill ${clip.caption.position === pos ? 'active' : ''}`}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, position: pos },
-                      }))
-                    }
-                  >
-                    {label}
                   </button>
                 ))}
               </div>
@@ -706,15 +960,266 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {KEN_BURNS_OPTIONS.map((kb) => (
                       <button
                         key={kb.value}
+                        id={`btn-kb-${kb.value}`}
                         className={`option-pill ${clip.kenBurns === kb.value ? 'active' : ''}`}
                         onClick={() =>
-                          onUpdateClip(clip.id, (c) => ({ ...c, kenBurns: kb.value }))
+                          onUpdateClip(clip.id, (c) => ({
+                            ...c,
+                            kenBurns: kb.value,
+                            kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
+                          }))
                         }
                       >
                         {kb.label}
                       </button>
                     ))}
                   </div>
+
+                  {/* Interactive Custom Ken Burns Path Editor */}
+                  {clip.kenBurns === 'custom' && (
+                    <div className="kb-custom-box" id="panel-kb-custom">
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          fontSize: 12,
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        <span>拖拉「起」與「終」設定運鏡路徑</span>
+                        <button
+                          id="btn-kb-swap"
+                          type="button"
+                          className="chip-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          title="對調起點與終點"
+                          onClick={() =>
+                            updateKbCustom({
+                              startScale: kbCustom.endScale,
+                              startX: kbCustom.endX,
+                              startY: kbCustom.endY,
+                              endScale: kbCustom.startScale,
+                              endX: kbCustom.startX,
+                              endY: kbCustom.startY,
+                            })
+                          }
+                        >
+                          <ArrowLeftRight size={10} />
+                          對調
+                        </button>
+                      </div>
+
+                      <div className="kb-pad" ref={kbPadRef}>
+                        {thumbUrls[clip.assetId] && (
+                          <img
+                            className="kb-pad-bg"
+                            src={thumbUrls[clip.assetId]}
+                            alt={clip.name}
+                            draggable={false}
+                          />
+                        )}
+                        <div className="kb-pad-grid" />
+                        <svg className="kb-pad-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+                          <defs>
+                            <marker
+                              id="kb-arrow"
+                              markerWidth="6"
+                              markerHeight="6"
+                              refX="5"
+                              refY="3"
+                              orient="auto"
+                            >
+                              <path d="M0,0 L6,3 L0,6 Z" fill="#FFFFFF" />
+                            </marker>
+                          </defs>
+                          <line
+                            x1={startPctX}
+                            y1={startPctY}
+                            x2={endPctX}
+                            y2={endPctY}
+                            stroke="#FFFFFF"
+                            strokeWidth="1.4"
+                            strokeDasharray="3 2"
+                            markerEnd="url(#kb-arrow)"
+                          />
+                        </svg>
+
+                        <div
+                          className="kb-handle start"
+                          style={{ left: `${startPctX}%`, top: `${startPctY}%` }}
+                          title="拖動設定起始焦點"
+                          onPointerDown={(e) => startDragKbPoint(e, 'start')}
+                        >
+                          起
+                        </div>
+                        <div
+                          className="kb-handle end"
+                          style={{ left: `${endPctX}%`, top: `${endPctY}%` }}
+                          title="拖動設定完結焦點"
+                          onPointerDown={(e) => startDragKbPoint(e, 'end')}
+                        >
+                          終
+                        </div>
+                      </div>
+
+                      {/* Start frame controls */}
+                      <div className="kb-subcard">
+                        <div className="kb-subhead">
+                          <span>
+                            <span className="dot-badge" style={{ background: 'var(--accent)' }} />
+                            起始畫面
+                          </span>
+                          <button
+                            id="btn-kb-preview-start"
+                            type="button"
+                            className="chip-btn"
+                            style={{ padding: '2px 7px', fontSize: 11 }}
+                            onClick={() => onPreviewClipProgress(clip.id, 0.02)}
+                          >
+                            預覽起點
+                          </button>
+                        </div>
+                        <div className="field-label" style={{ marginBottom: 2 }}>
+                          <span style={{ fontWeight: 500, fontSize: 11.5 }}>起始縮放</span>
+                          <span className="field-value tabular">
+                            {kbCustom.startScale.toFixed(2)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          className="range-slider"
+                          min={1}
+                          max={1.8}
+                          step={0.02}
+                          value={kbCustom.startScale}
+                          onChange={(e) => {
+                            updateKbCustom({ startScale: Number(e.target.value) });
+                            onPreviewClipProgress(clip.id, 0.02);
+                          }}
+                        />
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: 8,
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                          }}
+                          className="tabular"
+                        >
+                          <label>
+                            X: {kbCustom.startX}%
+                            <input
+                              type="range"
+                              className="range-slider"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={kbCustom.startX}
+                              onChange={(e) => {
+                                updateKbCustom({ startX: Number(e.target.value) });
+                                onPreviewClipProgress(clip.id, 0.02);
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Y: {kbCustom.startY}%
+                            <input
+                              type="range"
+                              className="range-slider"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={kbCustom.startY}
+                              onChange={(e) => {
+                                updateKbCustom({ startY: Number(e.target.value) });
+                                onPreviewClipProgress(clip.id, 0.02);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* End frame controls */}
+                      <div className="kb-subcard">
+                        <div className="kb-subhead">
+                          <span>
+                            <span className="dot-badge" style={{ background: 'var(--warm)' }} />
+                            完結畫面
+                          </span>
+                          <button
+                            id="btn-kb-preview-end"
+                            type="button"
+                            className="chip-btn"
+                            style={{ padding: '2px 7px', fontSize: 11 }}
+                            onClick={() => onPreviewClipProgress(clip.id, 0.98)}
+                          >
+                            預覽終點
+                          </button>
+                        </div>
+                        <div className="field-label" style={{ marginBottom: 2 }}>
+                          <span style={{ fontWeight: 500, fontSize: 11.5 }}>完結縮放</span>
+                          <span className="field-value tabular">
+                            {kbCustom.endScale.toFixed(2)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          className="range-slider"
+                          min={1}
+                          max={1.8}
+                          step={0.02}
+                          value={kbCustom.endScale}
+                          onChange={(e) => {
+                            updateKbCustom({ endScale: Number(e.target.value) });
+                            onPreviewClipProgress(clip.id, 0.98);
+                          }}
+                        />
+                        <div
+                          style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1fr 1fr',
+                            gap: 8,
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                          }}
+                          className="tabular"
+                        >
+                          <label>
+                            X: {kbCustom.endX}%
+                            <input
+                              type="range"
+                              className="range-slider"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={kbCustom.endX}
+                              onChange={(e) => {
+                                updateKbCustom({ endX: Number(e.target.value) });
+                                onPreviewClipProgress(clip.id, 0.98);
+                              }}
+                            />
+                          </label>
+                          <label>
+                            Y: {kbCustom.endY}%
+                            <input
+                              type="range"
+                              className="range-slider"
+                              min={-100}
+                              max={100}
+                              step={5}
+                              value={kbCustom.endY}
+                              onChange={(e) => {
+                                updateKbCustom({ endY: Number(e.target.value) });
+                                onPreviewClipProgress(clip.id, 0.98);
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </>
               )}
 
@@ -768,8 +1273,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.7 }}>
           <strong style={{ color: 'var(--text-secondary)' }}>快速小貼士：</strong>
-          <br />• 點擊時間軸上任意片段，可調整秒數、裁剪影片、加上 Caption 與動態運鏡。
-          <br />• 點擊片段之間的圓形圖示，可自訂轉場動畫。
+          <br />• 點擊時間軸上任意片段，可調整秒數、裁剪影片、設定九宮格字幕位置與自訂 Ken Burns 運鏡。
+          <br />• 相片如含 GPS 資訊，會自動讀取並顯示拍攝地點。
           <br />• 按鍵盤 <strong>Space</strong> 可快速播放／暫停預覽。
         </div>
       </div>

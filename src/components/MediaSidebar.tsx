@@ -1,10 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarArrowUp,
   Check,
   Film,
   Image as ImageIcon,
+  MapPin,
   Music,
   Play,
   Plus,
@@ -26,6 +27,7 @@ interface MediaSidebarProps {
   onSelectClip: (clipId: string) => void;
   onSortByDate: () => void;
   onToggleAllDateBadges: () => void;
+  onToggleAllLocationBadges: () => void;
   onAuditionBuiltin: (trackId: BuiltinTrackId) => void;
   onApplyBuiltinTrack: (trackId: BuiltinTrackId) => void;
   onUploadAudio: (file: File) => void;
@@ -42,16 +44,30 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
   onSelectClip,
   onSortByDate,
   onToggleAllDateBadges,
+  onToggleAllLocationBadges,
   onAuditionBuiltin,
   onApplyBuiltinTrack,
   onUploadAudio,
 }) => {
   const [tab, setTab] = useState<'media' | 'music'>('media');
+  const [musicFilter, setMusicFilter] = useState<'all' | 'upbeat' | 'gentle'>('all');
   const [dragOver, setDragOver] = useState(false);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
   const allHaveDateBadge = clips.length > 0 && clips.every((c) => c.caption.showDateBadge);
+  const clipsWithLocation = clips.filter((c) => Boolean(c.locationName?.trim()));
+  const allHaveLocationBadge =
+    clipsWithLocation.length > 0 &&
+    clipsWithLocation.every((c) => Boolean(c.caption.showLocationBadge));
+
+  const filteredTracks = useMemo(() => {
+    if (musicFilter === 'all') return BUILTIN_TRACKS;
+    return BUILTIN_TRACKS.filter((t) => t.category === musicFilter);
+  }, [musicFilter]);
+
+  const upbeatCount = BUILTIN_TRACKS.filter((t) => t.category === 'upbeat').length;
+  const gentleCount = BUILTIN_TRACKS.filter((t) => t.category === 'gentle').length;
 
   return (
     <aside className="panel panel-left">
@@ -70,7 +86,7 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
           onClick={() => setTab('music')}
         >
           <Music size={15} />
-          音樂配樂
+          音樂配樂 ({BUILTIN_TRACKS.length})
         </button>
       </div>
 
@@ -109,9 +125,9 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
           >
             <Upload size={20} style={{ color: 'var(--accent)' }} />
             <div className="upload-dropzone-title">
-              {importing ? '正在處理素材與讀取 EXIF...' : '點擊或拖放加入相片／影片'}
+              {importing ? '正在讀取相片日期與地點...' : '點擊或拖放加入相片／影片'}
             </div>
-            <div className="upload-dropzone-sub">支援 JPG、PNG、WebP、MP4、MOV</div>
+            <div className="upload-dropzone-sub">自動讀取 EXIF 拍攝日期與 GPS 地點</div>
           </div>
 
           {clips.length > 0 && (
@@ -123,7 +139,7 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                 onClick={onSortByDate}
               >
                 <CalendarArrowUp size={13} />
-                按拍攝日期排序
+                按日期排序
               </button>
               <button
                 id="btn-batch-date-badge"
@@ -131,7 +147,21 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                 onClick={onToggleAllDateBadges}
               >
                 <Calendar size={13} />
-                {allHaveDateBadge ? '隱藏全部日期' : '全部顯示日期'}
+                {allHaveDateBadge ? '隱藏日期' : '顯示日期'}
+              </button>
+              <button
+                id="btn-batch-location-badge"
+                className={`chip-btn ${allHaveLocationBadge ? 'active' : ''}`}
+                disabled={clipsWithLocation.length === 0}
+                title={
+                  clipsWithLocation.length > 0
+                    ? '批次開關所有含地點相片的地點標記'
+                    : '目前沒有含地點資訊的相片（可於右側手動填入）'
+                }
+                onClick={onToggleAllLocationBadges}
+              >
+                <MapPin size={13} />
+                {allHaveLocationBadge ? '隱藏地點' : '顯示地點'}
               </button>
             </div>
           )}
@@ -159,8 +189,6 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                     {idx + 1}. {clip.name}
                   </div>
                   <div className="media-item-meta tabular">
-                    <span>{clip.type === 'video' ? '影片' : '相片'}</span>
-                    <span>·</span>
                     <span>{clip.duration.toFixed(1)}s</span>
                     {clip.takenAt && (
                       <>
@@ -169,6 +197,24 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                       </>
                     )}
                   </div>
+                  {clip.locationName && (
+                    <div
+                      style={{
+                        fontSize: 11,
+                        color: 'var(--accent)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        marginTop: 1,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      <MapPin size={10} style={{ flexShrink: 0 }} />
+                      {clip.locationName}
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
@@ -191,19 +237,38 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
           <button
             id="btn-upload-audio"
             className="btn btn-secondary"
-            style={{ width: '100%', marginBottom: 14 }}
+            style={{ width: '100%', marginBottom: 12 }}
             onClick={() => audioInputRef.current?.click()}
           >
             <Upload size={15} />
             上傳自己的音樂（MP3 / M4A / WAV）
           </button>
 
-          <div className="field-label" style={{ marginBottom: 10 }}>
-            <span>內置無版權氣氛配樂</span>
-            <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>本機離線生成</span>
+          <div className="batch-bar" style={{ marginBottom: 12 }}>
+            <button
+              id="btn-music-filter-all"
+              className={`chip-btn ${musicFilter === 'all' ? 'active' : ''}`}
+              onClick={() => setMusicFilter('all')}
+            >
+              全部 ({BUILTIN_TRACKS.length})
+            </button>
+            <button
+              id="btn-music-filter-upbeat"
+              className={`chip-btn ${musicFilter === 'upbeat' ? 'active' : ''}`}
+              onClick={() => setMusicFilter('upbeat')}
+            >
+              輕快首選 ({upbeatCount})
+            </button>
+            <button
+              id="btn-music-filter-gentle"
+              className={`chip-btn ${musicFilter === 'gentle' ? 'active' : ''}`}
+              onClick={() => setMusicFilter('gentle')}
+            >
+              溫馨柔和 ({gentleCount})
+            </button>
           </div>
 
-          {BUILTIN_TRACKS.map((track) => {
+          {filteredTracks.map((track) => {
             const isApplied =
               audioTrack?.sourceType === 'builtin' && audioTrack.builtinId === track.id;
             const isAuditioning = auditioningId === track.id;
@@ -214,26 +279,28 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                   title={isAuditioning ? '停止試聽' : '試聽'}
                   onClick={() => onAuditionBuiltin(track.id)}
                 >
-                  {isAuditioning ? <Square size={13} /> : <Play size={14} style={{ marginLeft: 2 }} />}
+                  {isAuditioning ? <Square size={12} /> : <Play size={13} style={{ marginLeft: 2 }} />}
                 </button>
                 <div className="music-info">
                   <div className="music-name">{track.name}</div>
                   <div className="music-mood">
+                    {track.category === 'upbeat' ? '輕快 · ' : ''}
                     {track.mood} · {track.bpm} BPM
                   </div>
                 </div>
                 <button
                   className={`btn btn-sm ${isApplied ? 'btn-primary' : 'btn-secondary'}`}
+                  style={{ padding: '0 9px' }}
                   onClick={() => onApplyBuiltinTrack(track.id)}
                 >
                   {isApplied ? (
                     <>
-                      <Check size={13} />
+                      <Check size={12} />
                       使用中
                     </>
                   ) : (
                     <>
-                      <Plus size={13} />
+                      <Plus size={12} />
                       套用
                     </>
                   )}
