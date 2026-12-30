@@ -3,6 +3,7 @@ import {
   Calendar,
   Copy,
   MapPin,
+  Minus,
   Move,
   Palette,
   Plus,
@@ -73,6 +74,14 @@ const FONT_OPTIONS: Array<{ value: CaptionFont; label: string }> = [
   { value: 'handwriting', label: '文青手寫' },
 ];
 
+const FONT_SIZE_PRESETS: Array<{ label: string; size: number }> = [
+  { label: '細', size: 24 },
+  { label: '中', size: 40 },
+  { label: '大', size: 58 },
+  { label: '特大', size: 80 },
+  { label: '巨幅', size: 104 },
+];
+
 const COLOR_SWATCHES = ['#FFFFFF', '#FEF3C7', '#FDE68A', '#111827', '#1E3A8A', '#F43F5E'];
 
 export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
@@ -112,6 +121,20 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         ),
       };
     });
+  };
+
+  const setActiveFontSize = (nextSize: number) => {
+    const clamped = Math.max(16, Math.min(120, Math.round(nextSize)));
+    patchActiveCaption({ fontSize: clamped });
+  };
+
+  const handleApplyFontSizeToAllCaptions = () => {
+    const size = activeCaption.fontSize;
+    onUpdateClip((c) => ({
+      ...c,
+      caption: { ...c.caption, fontSize: size },
+      extraCaptions: c.extraCaptions?.map((ec) => ({ ...ec, fontSize: size })),
+    }));
   };
 
   const handleAddCaption = () => {
@@ -306,6 +329,104 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         />
       </div>
 
+      {/* Direct Always-Visible Font Size Control */}
+      <div
+        id="panel-caption-font-size"
+        style={{
+          padding: '8px 10px',
+          borderRadius: 10,
+          background: 'var(--bg-app)',
+          border: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 7,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--text-secondary)',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+            }}
+          >
+            <Type size={12} style={{ color: 'var(--accent)' }} />
+            字體大小
+          </span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <button
+              id="btn-caption-size-dec"
+              type="button"
+              className="chip-btn"
+              style={{ padding: '2px 6px' }}
+              title="縮小字體"
+              onClick={() => setActiveFontSize(activeCaption.fontSize - 4)}
+            >
+              <Minus size={11} />
+            </button>
+            <span
+              className="field-value tabular"
+              style={{ minWidth: 42, textAlign: 'center', fontSize: 12 }}
+            >
+              {activeCaption.fontSize}px
+            </span>
+            <button
+              id="btn-caption-size-inc"
+              type="button"
+              className="chip-btn"
+              style={{ padding: '2px 6px' }}
+              title="放大字體"
+              onClick={() => setActiveFontSize(activeCaption.fontSize + 4)}
+            >
+              <Plus size={11} />
+            </button>
+          </div>
+        </div>
+
+        <input
+          id="slider-caption-font-size"
+          type="range"
+          className="range-slider"
+          min={16}
+          max={120}
+          step={2}
+          value={activeCaption.fontSize}
+          onChange={(e) => setActiveFontSize(Number(e.target.value))}
+        />
+
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+          {FONT_SIZE_PRESETS.map((preset) => (
+            <button
+              key={preset.size}
+              id={`btn-caption-size-${preset.size}`}
+              type="button"
+              className={`chip-btn ${
+                Math.abs(activeCaption.fontSize - preset.size) <= 2 ? 'active' : ''
+              }`}
+              style={{ padding: '2px 7px', fontSize: 11 }}
+              onClick={() => setActiveFontSize(preset.size)}
+            >
+              {preset.label}
+            </button>
+          ))}
+          {captions.length > 1 && (
+            <button
+              id="btn-caption-size-apply-all"
+              type="button"
+              className="chip-btn"
+              style={{ padding: '2px 7px', fontSize: 10.5, marginLeft: 'auto' }}
+              title="將此字體大小套用到本片段全部字幕"
+              onClick={handleApplyFontSizeToAllCaptions}
+            >
+              套用全部字幕
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Sub-Accordion 1: Artistic Design Styles & Ornaments */}
       <AccordionSection
         id="acc-caption-art"
@@ -434,13 +555,13 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         </div>
       </AccordionSection>
 
-      {/* Sub-Accordion 3: Font, Color, Size & Animation */}
+      {/* Sub-Accordion 3: Font Family, Color & Animation */}
       <AccordionSection
         id="acc-caption-typo"
         variant="sub"
-        title="字體、顏色與動畫"
+        title="字體風格、顏色與動畫"
         icon={<Palette size={13} />}
-        summary={`${fontLabel} · ${activeCaption.fontSize}px`}
+        summary={fontLabel}
         isOpen={openTypo}
         onToggle={() => setOpenTypo((v) => !v)}
       >
@@ -485,20 +606,6 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
             </button>
           ))}
         </div>
-
-        <div className="field-label" style={{ marginTop: 12 }}>
-          <span style={{ fontSize: 11.5 }}>字體大小</span>
-          <span className="field-value tabular">{activeCaption.fontSize}px</span>
-        </div>
-        <input
-          type="range"
-          className="range-slider"
-          min={24}
-          max={68}
-          step={2}
-          value={activeCaption.fontSize}
-          onChange={(e) => patchActiveCaption({ fontSize: Number(e.target.value) })}
-        />
 
         <div className="field-label" style={{ marginTop: 12 }}>
           <span style={{ fontSize: 11.5 }}>文字顏色</span>

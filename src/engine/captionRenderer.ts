@@ -274,7 +274,8 @@ export function drawCaptionItem(
   }
 
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha * captionAlphaMul));
-  const fontSize = Math.max(16, Math.round(caption.fontSize * refUnit));
+  const clampedFontSize = clamp(caption.fontSize || 42, 16, 120);
+  const fontSize = Math.max(8, Math.round(clampedFontSize * refUnit));
   const fontFamily = FONT_FAMILY_MAP[caption.font] ?? FONT_FAMILY_MAP.sans;
   ctx.font = `600 ${fontSize}px ${fontFamily}`;
   ctx.textBaseline = 'middle';
@@ -285,10 +286,10 @@ export function drawCaptionItem(
     'left' | 'center' | 'right',
   ];
 
-  const marginX = Math.round(width * 0.065);
-  const maxTextWidth = col === 'center' ? width * 0.72 : width * 0.7;
+  const marginX = Math.round(width * 0.06);
+  const maxTextWidth = col === 'center' ? width * 0.82 : width * 0.76;
   const lines = wrapTextLines(ctx, displayText, maxTextWidth);
-  const lineHeight = fontSize * 1.42;
+  const lineHeight = fontSize * 1.4;
   const blockHeight = lines.length * lineHeight;
 
   let maxLineWidth = 0;
@@ -301,9 +302,10 @@ export function drawCaptionItem(
     caption.bgStyle === 'stamp-badge' ||
     caption.bgStyle === 'gold-ribbon' ||
     caption.bgStyle === 'speech-bubble';
-  const padX = Math.round((isWideArt ? 36 : 28) * refUnit);
-  const padY = Math.round((isWideArt ? 22 : 16) * refUnit);
-  const bgW = Math.min(width * 0.88, maxLineWidth + padX * 2);
+  const padScale = Math.sqrt(clamp(clampedFontSize / 42, 0.55, 2.4));
+  const padX = Math.round((isWideArt ? 36 : 28) * refUnit * padScale);
+  const padY = Math.round((isWideArt ? 22 : 16) * refUnit * padScale);
+  const bgW = Math.min(width * 0.9, maxLineWidth + padX * 2);
   const bgH = blockHeight + padY * 2;
 
   let baseCenterY = height * 0.84;

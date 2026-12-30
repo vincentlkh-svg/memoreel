@@ -132,7 +132,7 @@ export interface GpsCoords {
 export interface CaptionConfig {
   text: string;
   font: CaptionFont;
-  fontSize: number; // 24..72 on 1080 reference
+  fontSize: number; // 16..120 on 1080 reference
   color: string;
   bgStyle: CaptionBgStyle;
   ornament?: CaptionOrnament;
