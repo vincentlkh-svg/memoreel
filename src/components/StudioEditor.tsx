@@ -18,7 +18,7 @@ import type {
   TransitionType,
 } from '../types';
 import { getClipAssetIds } from '../types';
-import { saveAsset, saveProject } from '../db/storage';
+import { getAsset, saveAsset, saveProject } from '../db/storage';
 import { MediaSourceCache } from '../engine/mediaCache';
 import { FrameCompositor } from '../engine/renderer';
 import {
@@ -62,9 +62,13 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [auditioningId, setAuditioningId] = useState<string | null>(null);
   const [showExport, setShowExport] = useState(false);
+  const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectedClipIds, setSelectedClipIds] = useState<string[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const quickUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const insertUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingInsertIndexRef = useRef<number | undefined>(undefined);
 
   const mediaCacheRef = useRef<MediaSourceCache | null>(null);
   if (!mediaCacheRef.current) mediaCacheRef.current = new MediaSourceCache();
@@ -454,36 +458,244 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
   }, []);
 
   // Handlers
-  const handleUploadMedia = async (files: FileList | File[]) => {
+  const handleUploadMedia = async (files: FileList | File[], insertIndex?: number) => {
     const arr = Array.from(files);
     if (arr.length === 0) return;
+    setIsPlaying(false);
     setImporting(true);
     try {
       const newClips: ClipItem[] = [];
+      const newThumbs: Record<string, string> = {};
       let firstCover: string | undefined;
 
       for (const file of arr) {
         try {
           const { clip, coverDataUrl } = await ingestMediaFile(project.id, file);
           newClips.push(clip);
-          if (!firstCover && coverDataUrl) firstCover = coverDataUrl;
+          if (coverDataUrl) {
+            newThumbs[clip.assetId] = coverDataUrl;
+            if (!firstCover) firstCover = coverDataUrl;
+          }
         } catch (err) {
           onNotify(err instanceof Error ? err.message : `無法匯入 ${file.name}`);
         }
       }
 
+      if (Object.keys(newThumbs).length > 0) {
+        setThumbUrls((prev) => ({ ...prev, ...newThumbs }));
+      }
+
       if (newClips.length > 0) {
-        setProject((prev) => ({
-          ...prev,
-          coverThumbUrl: prev.coverThumbUrl || firstCover,
-          clips: [...prev.clips, ...newClips],
-        }));
+        const currentClips = projectRef.current.clips;
+        const clampedIndex =
+          insertIndex !== undefined
+            ? Math.max(0, Math.min(insertIndex, currentClips.length))
+            : undefined;
+        const nextClipsSnapshot = [...currentClips];
+        if (clampedIndex !== undefined) {
+          nextClipsSnapshot.splice(clampedIndex, 0, ...newClips);
+        } else {
+          nextClipsSnapshot.push(...newClips);
+        }
+        setProject((prev) => {
+          const nextClips = [...prev.clips];
+          if (clampedIndex !== undefined) {
+            const idx = Math.max(0, Math.min(clampedIndex, nextClips.length));
+            nextClips.splice(idx, 0, ...newClips);
+          } else {
+            nextClips.push(...newClips);
+          }
+          return {
+            ...prev,
+            coverThumbUrl: prev.coverThumbUrl || firstCover,
+            clips: nextClips,
+          };
+        });
         setSelection({ kind: 'clip', clipId: newClips[0].id });
-        onNotify(`已加入 ${newClips.length} 個素材`);
+        // Seek preview cleanly onto the newly inserted clip
+        const nextLayout = computeTimelineLayout(nextClipsSnapshot);
+        const insertedSlot = nextLayout.slots.find((s) => s.clip.id === newClips[0].id);
+        if (insertedSlot) {
+          setCurrentTime(insertedSlot.start + Math.min(0.6, insertedSlot.duration * 0.25));
+        }
+        onNotify(
+          clampedIndex !== undefined
+            ? `已於第 ${clampedIndex + 1} 個位置插入 ${newClips.length} 個畫面`
+            : `已加入 ${newClips.length} 個素材`
+        );
       }
     } finally {
       setImporting(false);
     }
+  };
+
+  const triggerInsertMediaAt = (insertIndex: number) => {
+    pendingInsertIndexRef.current = insertIndex;
+    insertUploadInputRef.current?.click();
+  };
+
+  const handleReplaceClipMediaFromFile = async (clipId: string, file: File) => {
+    setIsPlaying(false);
+    setImporting(true);
+    try {
+      const { clip: incoming, coverDataUrl } = await ingestMediaFile(project.id, file);
+      if (coverDataUrl) {
+        setThumbUrls((prev) => ({ ...prev, [incoming.assetId]: coverDataUrl }));
+      }
+      setProject((prev) => ({
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== clipId) return c;
+          const isIncomingVideo = incoming.type === 'video';
+          const nextDur = isIncomingVideo
+            ? incoming.duration
+            : c.type === 'video'
+              ? 4
+              : c.duration;
+          const nextCells = c.collageCells?.map((cell, idx) =>
+            idx === 0 && cell && cell.assetId === c.assetId
+              ? {
+                  ...cell,
+                  assetId: incoming.assetId,
+                  mediaType: incoming.type,
+                  name: incoming.name,
+                  sourceDuration: isIncomingVideo ? incoming.sourceDuration : undefined,
+                  trimStart: 0,
+                  trimEnd: isIncomingVideo ? incoming.trimEnd : undefined,
+                  muted: isIncomingVideo ? false : true,
+                  volume: isIncomingVideo ? 0.85 : cell.volume,
+                }
+              : cell
+          );
+          return {
+            ...c,
+            assetId: incoming.assetId,
+            type: incoming.type,
+            name: incoming.name,
+            duration: nextDur,
+            sourceDuration: isIncomingVideo ? incoming.sourceDuration : undefined,
+            trimStart: 0,
+            trimEnd: isIncomingVideo ? incoming.trimEnd : nextDur,
+            kenBurns: isIncomingVideo ? 'none' : c.type === 'video' ? 'auto' : c.kenBurns,
+            muted: isIncomingVideo ? false : true,
+            volume: isIncomingVideo ? 0.85 : c.volume,
+            takenAt: incoming.takenAt,
+            gps: incoming.gps,
+            locationName: incoming.locationName,
+            width: incoming.width,
+            height: incoming.height,
+            caption: {
+              ...c.caption,
+              showLocationBadge: incoming.locationName ? c.caption.showLocationBadge : false,
+            },
+            collageCells: nextCells,
+          };
+        }),
+      }));
+      onNotify(`已替換為「${incoming.name}」`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : `無法替換 ${file.name}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleReplaceClipMediaFromExisting = async (clipId: string, assetId: string) => {
+    setIsPlaying(false);
+    const asset = await getAsset(assetId);
+    if (!asset) {
+      onNotify('找不到該素材檔案');
+      return;
+    }
+    const cleanName = asset.name.replace(/\.[^.]+$/, '');
+    const isIncomingVideo = asset.type === 'video';
+    const vidDur = isIncomingVideo ? Math.max(0.5, Number((asset.duration ?? 5).toFixed(2))) : undefined;
+
+    setProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) => {
+        if (c.id !== clipId) return c;
+        const nextDur = isIncomingVideo
+          ? vidDur!
+          : c.type === 'video'
+            ? 4
+            : c.duration;
+        const nextCells = c.collageCells?.map((cell, idx) =>
+          idx === 0 && cell && cell.assetId === c.assetId
+            ? {
+                ...cell,
+                assetId: asset.id,
+                mediaType: isIncomingVideo ? ('video' as const) : ('image' as const),
+                name: cleanName,
+                sourceDuration: vidDur,
+                trimStart: 0,
+                trimEnd: vidDur,
+                muted: isIncomingVideo ? false : true,
+                volume: isIncomingVideo ? 0.85 : cell.volume,
+              }
+            : cell
+        );
+        return {
+          ...c,
+          assetId: asset.id,
+          type: isIncomingVideo ? 'video' : 'image',
+          name: cleanName,
+          duration: nextDur,
+          sourceDuration: vidDur,
+          trimStart: 0,
+          trimEnd: isIncomingVideo ? vidDur! : nextDur,
+          kenBurns: isIncomingVideo ? 'none' : c.type === 'video' ? 'auto' : c.kenBurns,
+          muted: isIncomingVideo ? false : true,
+          volume: isIncomingVideo ? 0.85 : c.volume,
+          takenAt: asset.takenAt,
+          gps: asset.gps,
+          locationName: asset.locationName,
+          width: asset.width ?? c.width,
+          height: asset.height ?? c.height,
+          collageCells: nextCells,
+        };
+      }),
+    }));
+    onNotify(`已替換為「${cleanName}」`);
+  };
+
+  const handleToggleMultiSelectMode = () => {
+    setMultiSelectMode((prev) => {
+      if (prev) setSelectedClipIds([]);
+      return !prev;
+    });
+  };
+
+  const handleToggleClipSelection = (clipId: string) => {
+    setSelectedClipIds((prev) =>
+      prev.includes(clipId) ? prev.filter((id) => id !== clipId) : [...prev, clipId]
+    );
+  };
+
+  const handleSelectAllClips = () => {
+    setSelectedClipIds(projectRef.current.clips.map((c) => c.id));
+  };
+
+  const handleClearMultiSelection = () => {
+    setSelectedClipIds([]);
+  };
+
+  const handleBatchDeleteClips = (idsToDelete?: string[]) => {
+    const targets = new Set(idsToDelete ?? selectedClipIds);
+    if (targets.size === 0) return;
+    setIsPlaying(false);
+    setProject((prev) => {
+      const nextClips = prev.clips.filter((c) => !targets.has(c.id));
+      return { ...prev, clips: nextClips };
+    });
+    if (selection?.kind === 'clip' && targets.has(selection.clipId)) {
+      setSelection(null);
+    } else if (selection?.kind === 'transition' && targets.has(selection.clipId)) {
+      setSelection(null);
+    }
+    setSelectedClipIds([]);
+    setMultiSelectMode(false);
+    onNotify(`已一併刪除 ${targets.size} 個畫面`);
   };
 
   const handleSortByDate = () => {
@@ -865,6 +1077,21 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           e.target.value = '';
         }}
       />
+      <input
+        ref={insertUploadInputRef}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        hidden
+        onChange={(e) => {
+          const idx = pendingInsertIndexRef.current;
+          pendingInsertIndexRef.current = undefined;
+          if (e.target.files && e.target.files.length > 0) {
+            void handleUploadMedia(e.target.files, idx);
+          }
+          e.target.value = '';
+        }}
+      />
 
       {/* Top Navigation Bar */}
       <header className="studio-topbar">
@@ -934,15 +1161,23 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           clips={project.clips}
           thumbUrls={thumbUrls}
           selectedClipId={selection?.kind === 'clip' ? selection.clipId : null}
+          multiSelectMode={multiSelectMode}
+          selectedClipIds={selectedClipIds}
           audioTrack={project.audioTrack}
           auditioningId={auditioningId}
           importing={importing}
           onUploadMedia={(files) => void handleUploadMedia(files)}
+          onInsertMediaAt={triggerInsertMediaAt}
           onSelectClip={(clipId) => {
             setSelection({ kind: 'clip', clipId });
             const slot = layout.slots.find((s) => s.clip.id === clipId);
             if (slot) handleSeek(slot.start + Math.min(0.6, slot.duration * 0.25));
           }}
+          onToggleMultiSelectMode={handleToggleMultiSelectMode}
+          onToggleClipSelection={handleToggleClipSelection}
+          onSelectAllClips={handleSelectAllClips}
+          onClearMultiSelection={handleClearMultiSelection}
+          onBatchDeleteClips={() => handleBatchDeleteClips()}
           onSortByDate={handleSortByDate}
           onToggleAllDateBadges={handleToggleAllDateBadges}
           onToggleAllLocationBadges={handleToggleAllLocationBadges}
@@ -975,6 +1210,13 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onDuplicateClip={handleDuplicateClip}
           onMoveClip={handleMoveClip}
           onDeleteClip={handleDeleteClip}
+          onReplaceClipMediaFromFile={(clipId, file) =>
+            void handleReplaceClipMediaFromFile(clipId, file)
+          }
+          onReplaceClipMediaFromExisting={(clipId, assetId) =>
+            void handleReplaceClipMediaFromExisting(clipId, assetId)
+          }
+          onInsertMediaAt={triggerInsertMediaAt}
           onPreviewClipProgress={handlePreviewClipProgress}
           onUploadCollageMedia={handleUploadCollageMedia}
           onApplyBackgroundToAll={handleApplyBackgroundToAll}
@@ -1004,11 +1246,18 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         waveformPeaks={waveformPeaks}
         currentTime={currentTime}
         selection={selection}
+        multiSelectMode={multiSelectMode}
+        selectedClipIds={selectedClipIds}
         onSeek={handleSeek}
         onSelect={setSelection}
+        onToggleMultiSelectMode={handleToggleMultiSelectMode}
+        onToggleClipSelection={handleToggleClipSelection}
+        onSelectAllClips={handleSelectAllClips}
+        onBatchDeleteClips={() => handleBatchDeleteClips()}
         onReorderClips={handleReorderClips}
         onResizeClip={handleResizeClip}
         onQuickAddMedia={() => quickUploadInputRef.current?.click()}
+        onInsertMediaAt={triggerInsertMediaAt}
         onSplitAtPlayhead={handleSplitAtPlayhead}
       />
 

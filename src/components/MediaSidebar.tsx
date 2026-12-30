@@ -3,6 +3,7 @@ import {
   Calendar,
   CalendarArrowUp,
   Check,
+  CheckSquare,
   Film,
   Image as ImageIcon,
   LayoutGrid,
@@ -11,6 +12,7 @@ import {
   Play,
   Plus,
   Square,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { AudioTrackConfig, BuiltinTrackId, ClipItem } from '../types';
@@ -22,11 +24,19 @@ interface MediaSidebarProps {
   clips: ClipItem[];
   thumbUrls: Record<string, string>;
   selectedClipId: string | null;
+  multiSelectMode: boolean;
+  selectedClipIds: string[];
   audioTrack: AudioTrackConfig | null;
   auditioningId: string | null;
   importing: boolean;
   onUploadMedia: (files: FileList | File[]) => void;
+  onInsertMediaAt: (index: number) => void;
   onSelectClip: (clipId: string) => void;
+  onToggleMultiSelectMode: () => void;
+  onToggleClipSelection: (clipId: string) => void;
+  onSelectAllClips: () => void;
+  onClearMultiSelection: () => void;
+  onBatchDeleteClips: () => void;
   onSortByDate: () => void;
   onToggleAllDateBadges: () => void;
   onToggleAllLocationBadges: () => void;
@@ -39,11 +49,19 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
   clips,
   thumbUrls,
   selectedClipId,
+  multiSelectMode,
+  selectedClipIds,
   audioTrack,
   auditioningId,
   importing,
   onUploadMedia,
+  onInsertMediaAt,
   onSelectClip,
+  onToggleMultiSelectMode,
+  onToggleClipSelection,
+  onSelectAllClips,
+  onClearMultiSelection,
+  onBatchDeleteClips,
   onSortByDate,
   onToggleAllDateBadges,
   onToggleAllLocationBadges,
@@ -62,6 +80,8 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
   const allHaveLocationBadge =
     clipsWithLocation.length > 0 &&
     clipsWithLocation.every((c) => Boolean(c.caption.showLocationBadge));
+  const selectedSet = useMemo(() => new Set(selectedClipIds), [selectedClipIds]);
+  const allSelected = clips.length > 0 && selectedClipIds.length === clips.length;
 
   const filteredTracks = useMemo(() => {
     if (musicFilter === 'all') return BUILTIN_TRACKS;
@@ -135,6 +155,24 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
           {clips.length > 0 && (
             <div className="batch-bar">
               <button
+                id="btn-toggle-multiselect"
+                className={`chip-btn ${multiSelectMode ? 'active' : ''}`}
+                title="一併勾選多個畫面作批次刪除"
+                onClick={onToggleMultiSelectMode}
+              >
+                <CheckSquare size={13} />
+                {multiSelectMode ? '結束多選' : '多選刪除'}
+              </button>
+              <button
+                id="btn-insert-at-start"
+                className="chip-btn"
+                title="於最開頭（第 1 個位置）插入新相片或影片"
+                onClick={() => onInsertMediaAt(0)}
+              >
+                <Plus size={13} />
+                開頭插入
+              </button>
+              <button
                 id="btn-sort-exif"
                 className="chip-btn"
                 title="依 EXIF 拍攝日期由早到晚排列"
@@ -168,16 +206,67 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
             </div>
           )}
 
+          {multiSelectMode && clips.length > 0 && (
+            <div className="multiselect-bar" id="panel-multiselect-bar">
+              <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                <button
+                  id="btn-multiselect-all"
+                  type="button"
+                  className="chip-btn"
+                  style={{ padding: '3px 8px', fontSize: 11.5 }}
+                  onClick={allSelected ? onClearMultiSelection : onSelectAllClips}
+                >
+                  {allSelected ? '取消全選' : '全選'}
+                </button>
+                <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }} className="tabular">
+                  已選 {selectedClipIds.length} 個
+                </span>
+              </div>
+              <button
+                id="btn-multiselect-delete"
+                type="button"
+                className="btn btn-sm"
+                style={{
+                  background: selectedClipIds.length > 0 ? 'var(--danger)' : '#fca5a5',
+                  color: '#fff',
+                  border: 'none',
+                  padding: '4px 10px',
+                  fontSize: 11.5,
+                }}
+                disabled={selectedClipIds.length === 0}
+                onClick={onBatchDeleteClips}
+              >
+                <Trash2 size={12} />
+                刪除已選 ({selectedClipIds.length})
+              </button>
+            </div>
+          )}
+
           <div className="media-list">
             {clips.map((clip, idx) => {
               const kind = getClipDisplayKind(clip);
               const kindLabel = kind === 'collage' ? '拼貼' : kind === 'video' ? '影片' : '相片';
+              const isChecked = selectedSet.has(clip.id);
               return (
                 <div
                   key={clip.id}
-                  className={`media-item ${selectedClipId === clip.id ? 'selected' : ''}`}
-                  onClick={() => onSelectClip(clip.id)}
+                  className={`media-item ${
+                    !multiSelectMode && selectedClipId === clip.id ? 'selected' : ''
+                  } ${isChecked ? 'multi-selected' : ''}`}
+                  onClick={() => {
+                    if (multiSelectMode) {
+                      onToggleClipSelection(clip.id);
+                    } else {
+                      onSelectClip(clip.id);
+                    }
+                  }}
                 >
+                  {multiSelectMode && (
+                    <span className={`media-check ${isChecked ? 'checked' : ''}`}>
+                      {isChecked && <Check size={12} strokeWidth={3} />}
+                    </span>
+                  )}
+
                   {thumbUrls[clip.assetId] ? (
                     <img className="media-thumb" src={thumbUrls[clip.assetId]} alt={clip.name} />
                   ) : (
@@ -210,25 +299,40 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                         </>
                       )}
                     </div>
-                  {clip.locationName && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        color: 'var(--accent)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        marginTop: 1,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
+                    {clip.locationName && (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: 'var(--accent)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 3,
+                          marginTop: 1,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <MapPin size={10} style={{ flexShrink: 0 }} />
+                        {clip.locationName}
+                      </div>
+                    )}
+                  </div>
+
+                  {!multiSelectMode && (
+                    <button
+                      id={`btn-media-insert-after-${idx}`}
+                      type="button"
+                      className="media-item-insert-btn"
+                      title={`於第 ${idx + 1} 個畫面之後插入新相／片`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInsertMediaAt(idx + 1);
                       }}
                     >
-                      <MapPin size={10} style={{ flexShrink: 0 }} />
-                      {clip.locationName}
-                    </div>
+                      <Plus size={13} />
+                    </button>
                   )}
-                  </div>
                 </div>
               );
             })}

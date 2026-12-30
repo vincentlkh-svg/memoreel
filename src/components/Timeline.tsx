@@ -1,10 +1,13 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
+  CheckSquare,
   Film,
   Music,
   Plus,
   Scissors,
   Sparkles,
+  Trash2,
   Type,
   Volume2,
   VolumeX,
@@ -22,11 +25,18 @@ interface TimelineProps {
   waveformPeaks: number[];
   currentTime: number;
   selection: SelectionTarget;
+  multiSelectMode: boolean;
+  selectedClipIds: string[];
   onSeek: (time: number) => void;
   onSelect: (target: SelectionTarget) => void;
+  onToggleMultiSelectMode: () => void;
+  onToggleClipSelection: (clipId: string) => void;
+  onSelectAllClips: () => void;
+  onBatchDeleteClips: () => void;
   onReorderClips: (fromIndex: number, toIndex: number) => void;
   onResizeClip: (clipId: string, newDuration: number, trimStartDelta?: number) => void;
   onQuickAddMedia: () => void;
+  onInsertMediaAt: (index: number) => void;
   onSplitAtPlayhead: () => void;
   onSelectMusicTab?: () => void;
 }
@@ -38,11 +48,18 @@ export const Timeline: React.FC<TimelineProps> = ({
   waveformPeaks,
   currentTime,
   selection,
+  multiSelectMode,
+  selectedClipIds,
   onSeek,
   onSelect,
+  onToggleMultiSelectMode,
+  onToggleClipSelection,
+  onSelectAllClips,
+  onBatchDeleteClips,
   onReorderClips,
   onResizeClip,
   onQuickAddMedia,
+  onInsertMediaAt,
   onSplitAtPlayhead,
 }) => {
   // Pixels per second: supports zooming out to 10px/s for 10-minute timelines, or in to 110px/s
@@ -51,12 +68,26 @@ export const Timeline: React.FC<TimelineProps> = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
+  const selectedSet = useMemo(() => new Set(selectedClipIds), [selectedClipIds]);
   const canSplitNow = layout.slots.some(
     (s) => currentTime >= s.start + 0.4 && currentTime <= s.end - 0.4
   );
 
+  // Target index for "於此處插入": right after selected clip, or after playhead slot, or at end
+  const contextualInsertIndex = useMemo(() => {
+    if (selection?.kind === 'clip') {
+      const idx = layout.slots.findIndex((s) => s.clip.id === selection.clipId);
+      if (idx >= 0) return idx + 1;
+    }
+    const atPlayhead = layout.slots.findIndex(
+      (s) => currentTime >= s.start && currentTime <= s.end
+    );
+    if (atPlayhead >= 0) return atPlayhead + 1;
+    return layout.slots.length;
+  }, [layout.slots, selection, currentTime]);
+
   const displayDuration = Math.max(layout.totalDuration + 6, 20);
-  const canvasWidth = Math.max(760, Math.ceil(displayDuration * pxPerSec) + 40);
+  const canvasWidth = Math.max(760, Math.ceil(displayDuration * pxPerSec) + 64);
 
   // Adaptive ruler tick interval so ticks never collide even on 10-minute zoomed-out timelines
   const tickStep = useMemo(() => {
@@ -104,6 +135,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     e.preventDefault();
     const startX = e.clientX;
     const initDur = clip.duration;
+    const isCollage = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
     const maxSource = clip.sourceDuration ?? 30;
 
     const onMove = (ev: PointerEvent) => {
@@ -111,15 +143,15 @@ export const Timeline: React.FC<TimelineProps> = ({
       const dt = dx / pxPerSec;
 
       if (edge === 'right') {
-        const maxDur = clip.type === 'video' ? Math.max(0.5, maxSource - clip.trimStart) : 15;
+        const maxDur = !isCollage && clip.type === 'video' ? Math.max(0.5, maxSource - clip.trimStart) : 60;
         const nextDur = Number(clamp(initDur + dt, 0.5, maxDur).toFixed(1));
         onResizeClip(clip.id, nextDur);
-      } else if (clip.type === 'video') {
+      } else if (!isCollage && clip.type === 'video') {
         const delta = clamp(dt, -clip.trimStart, initDur - 0.5);
         const nextDur = Number((initDur - delta).toFixed(1));
         onResizeClip(clip.id, nextDur, Number(delta.toFixed(1)));
       } else {
-        const nextDur = Number(clamp(initDur - dt, 0.5, 15).toFixed(1));
+        const nextDur = Number(clamp(initDur - dt, 0.5, 60).toFixed(1));
         onResizeClip(clip.id, nextDur);
       }
     };
@@ -153,6 +185,17 @@ export const Timeline: React.FC<TimelineProps> = ({
             <Plus size={14} />
             加入素材
           </button>
+          {layout.slots.length > 0 && (
+            <button
+              id="btn-timeline-insert-here"
+              className="btn btn-secondary btn-sm"
+              title={`於第 ${contextualInsertIndex} 個位置插入新相片或影片`}
+              onClick={() => onInsertMediaAt(contextualInsertIndex)}
+            >
+              <Plus size={13} />
+              插入新畫面
+            </button>
+          )}
           <button
             id="btn-timeline-split"
             className="btn btn-secondary btn-sm"
@@ -163,6 +206,42 @@ export const Timeline: React.FC<TimelineProps> = ({
             <Scissors size={13} />
             剪開片段
           </button>
+          {layout.slots.length > 0 && (
+            <button
+              id="btn-timeline-multiselect"
+              className={`btn btn-sm ${multiSelectMode ? 'btn-primary' : 'btn-secondary'}`}
+              title="切換多選模式以一併刪除多個畫面（亦可按住 Ctrl / Cmd 點選片段）"
+              onClick={onToggleMultiSelectMode}
+            >
+              <CheckSquare size={13} />
+              {multiSelectMode ? '結束多選' : '多選'}
+            </button>
+          )}
+          {(multiSelectMode || selectedClipIds.length > 0) && layout.slots.length > 0 && (
+            <>
+              <button
+                id="btn-timeline-select-all"
+                className="btn btn-ghost btn-sm"
+                onClick={onSelectAllClips}
+              >
+                全選
+              </button>
+              <button
+                id="btn-timeline-batch-delete"
+                className="btn btn-sm"
+                style={{
+                  background: selectedClipIds.length > 0 ? 'var(--danger)' : '#fca5a5',
+                  color: '#fff',
+                  border: 'none',
+                }}
+                disabled={selectedClipIds.length === 0}
+                onClick={onBatchDeleteClips}
+              >
+                <Trash2 size={13} />
+                刪除已選 ({selectedClipIds.length})
+              </button>
+            </>
+          )}
           <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }} className="tabular">
             共 {layout.slots.length} 個片段 · 總長 {formatTimecode(layout.totalDuration)}
           </span>
@@ -221,22 +300,40 @@ export const Timeline: React.FC<TimelineProps> = ({
                 if (e.target === e.currentTarget) onSelect(null);
               }}
             >
+              {/* Insert at very start (index 0) */}
+              {layout.slots.length > 0 && (
+                <button
+                  id="btn-tl-insert-0"
+                  type="button"
+                  className="tl-insert-btn"
+                  style={{ left: 10 }}
+                  title="於最開頭（第 1 個位置）插入新畫面"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInsertMediaAt(0);
+                  }}
+                >
+                  <Plus size={12} />
+                </button>
+              )}
+
               {layout.slots.map((slot, idx) => {
                 const { clip } = slot;
                 const left = Math.round(slot.start * pxPerSec);
                 const width = Math.max(44, Math.round(slot.duration * pxPerSec));
                 const isSelected =
-                  selection?.kind === 'clip' && selection.clipId === clip.id;
+                  !multiSelectMode && selection?.kind === 'clip' && selection.clipId === clip.id;
+                const isMultiChecked = selectedSet.has(clip.id);
                 const thumb = thumbUrls[clip.assetId];
 
                 return (
                   <React.Fragment key={clip.id}>
                     <div
                       className={`tl-clip ${isSelected ? 'selected' : ''} ${
-                        dragIndex === idx ? 'dragging' : ''
-                      }`}
+                        isMultiChecked ? 'multi-selected' : ''
+                      } ${dragIndex === idx ? 'dragging' : ''}`}
                       style={{ left, width }}
-                      draggable
+                      draggable={!multiSelectMode}
                       onDragStart={() => setDragIndex(idx)}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => {
@@ -249,10 +346,20 @@ export const Timeline: React.FC<TimelineProps> = ({
                       onDragEnd={() => setDragIndex(null)}
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (multiSelectMode || e.metaKey || e.ctrlKey) {
+                          onToggleClipSelection(clip.id);
+                          return;
+                        }
                         onSelect({ kind: 'clip', clipId: clip.id });
                         onSeek(slot.start + Math.min(0.6, slot.duration * 0.25));
                       }}
                     >
+                      {(multiSelectMode || isMultiChecked) && (
+                        <span className={`tl-multi-badge ${isMultiChecked ? 'checked' : ''}`}>
+                          {isMultiChecked && <Check size={11} strokeWidth={3} />}
+                        </span>
+                      )}
+
                       {thumb && (
                         <div
                           className="tl-clip-bg"
@@ -334,35 +441,75 @@ export const Timeline: React.FC<TimelineProps> = ({
                       />
                     </div>
 
-                    {/* Transition button between this clip and the next */}
+                    {/* Between-clips insert & transition controls */}
                     {idx < layout.slots.length - 1 && (
-                      <button
-                        type="button"
-                        className={`tl-transition-btn ${
-                          clip.transitionOut !== 'none' ? 'has-effect' : ''
-                        } ${
-                          selection?.kind === 'transition' && selection.clipId === clip.id
-                            ? 'active'
-                            : ''
-                        }`}
-                        style={{
-                          left: Math.round(
-                            (slot.end - slot.effectiveTransitionOut / 2) * pxPerSec
-                          ),
-                        }}
-                        title={`轉場設定：${clip.transitionOut === 'none' ? '無' : clip.transitionOut}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelect({ kind: 'transition', clipId: clip.id });
-                          onSeek(Math.max(0, slot.end - Math.max(0.25, slot.effectiveTransitionOut / 2)));
-                        }}
-                      >
-                        <Sparkles size={12} />
-                      </button>
+                      <>
+                        <button
+                          id={`btn-tl-insert-${idx + 1}`}
+                          type="button"
+                          className="tl-insert-btn"
+                          style={{
+                            left: Math.round(
+                              (slot.end - slot.effectiveTransitionOut / 2) * pxPerSec
+                            ),
+                          }}
+                          title={`於第 ${idx + 1} 與第 ${idx + 2} 個畫面之間插入新畫面`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onInsertMediaAt(idx + 1);
+                          }}
+                        >
+                          <Plus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`tl-transition-btn ${
+                            clip.transitionOut !== 'none' ? 'has-effect' : ''
+                          } ${
+                            selection?.kind === 'transition' && selection.clipId === clip.id
+                              ? 'active'
+                              : ''
+                          }`}
+                          style={{
+                            left: Math.round(
+                              (slot.end - slot.effectiveTransitionOut / 2) * pxPerSec
+                            ),
+                          }}
+                          title={`轉場設定：${clip.transitionOut === 'none' ? '無' : clip.transitionOut}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelect({ kind: 'transition', clipId: clip.id });
+                            onSeek(
+                              Math.max(0, slot.end - Math.max(0.25, slot.effectiveTransitionOut / 2))
+                            );
+                          }}
+                        >
+                          <Sparkles size={12} />
+                        </button>
+                      </>
                     )}
                   </React.Fragment>
                 );
               })}
+
+              {/* Insert at end of track */}
+              {layout.slots.length > 0 && (
+                <button
+                  id="btn-tl-insert-end"
+                  type="button"
+                  className="tl-insert-btn edge-end"
+                  style={{
+                    left: Math.round(layout.totalDuration * pxPerSec) + 12,
+                  }}
+                  title="於結尾插入新畫面"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onInsertMediaAt(layout.slots.length);
+                  }}
+                >
+                  <Plus size={14} />
+                </button>
+              )}
             </div>
 
             {/* Audio Track */}

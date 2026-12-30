@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -6,11 +6,15 @@ import {
   ChevronsUpDown,
   Clock,
   Copy,
+  Film,
   Globe,
+  Image as ImageIcon,
+  ImagePlus,
   LayoutGrid,
   MapPin,
   Music,
   Palette,
+  Plus,
   Sliders,
   Sparkles,
   Trash2,
@@ -55,6 +59,9 @@ interface InspectorPanelProps {
   onDuplicateClip: (clipId: string) => void;
   onMoveClip: (clipId: string, delta: -1 | 1) => void;
   onDeleteClip: (clipId: string) => void;
+  onReplaceClipMediaFromFile: (clipId: string, file: File) => void;
+  onReplaceClipMediaFromExisting: (clipId: string, assetId: string) => void;
+  onInsertMediaAt: (index: number) => void;
   onPreviewClipProgress: (clipId: string, progress: number) => void;
   onUploadCollageMedia: (files: FileList | File[]) => Promise<UploadedCollageMedia[]>;
   onApplyBackgroundToAll: (preset: BackgroundPreset) => void;
@@ -94,6 +101,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDuplicateClip,
   onMoveClip,
   onDeleteClip,
+  onReplaceClipMediaFromFile,
+  onReplaceClipMediaFromExisting,
+  onInsertMediaAt,
   onPreviewClipProgress,
   onUploadCollageMedia,
   onApplyBackgroundToAll,
@@ -104,6 +114,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onNotify,
 }) => {
   const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
+  const [showSingleMediaPicker, setShowSingleMediaPicker] = useState(false);
+  const singleReplaceFileRef = useRef<HTMLInputElement>(null);
   const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
     collage: true,
     framing: true,
@@ -111,6 +123,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     timing: false,
     exif: false,
   });
+
+  const projectMediaAssets = useMemo(() => {
+    const map = new Map<string, { assetId: string; name: string; mediaType: 'image' | 'video' }>();
+    for (const c of clips) {
+      if (c.assetId && !map.has(c.assetId)) {
+        map.set(c.assetId, { assetId: c.assetId, name: c.name, mediaType: c.type });
+      }
+      if (c.collageCells) {
+        for (const cell of c.collageCells) {
+          if (cell?.assetId && !map.has(cell.assetId)) {
+            map.set(cell.assetId, {
+              assetId: cell.assetId,
+              name: cell.name ?? '拼貼素材',
+              mediaType: cell.mediaType ?? 'image',
+            });
+          }
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [clips]);
 
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -466,6 +499,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
 
+          {/* Quick Insert Before / After Selected Clip */}
+          <div className="inspector-insert-bar">
+            <button
+              id="btn-inspector-insert-before"
+              type="button"
+              className="chip-btn"
+              title={`於第 ${clipIdx + 1} 個畫面之前插入新相片或影片`}
+              onClick={() => onInsertMediaAt(clipIdx)}
+            >
+              <Plus size={12} />
+              在此前插入
+            </button>
+            <button
+              id="btn-inspector-insert-after"
+              type="button"
+              className="chip-btn"
+              title={`於第 ${clipIdx + 1} 個畫面之後插入新相片或影片`}
+              onClick={() => onInsertMediaAt(clipIdx + 1)}
+            >
+              <Plus size={12} />
+              在此後插入
+            </button>
+          </div>
+
           <div className="panel-scroll acc-container">
             {/* Category 1: Multi-Photo/Video Collage & Sub-Cells (enabled for BOTH images and videos!) */}
             <AccordionSection
@@ -529,6 +586,112 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               ) : (
                 <>
+                  {/* Replace Photo / Video for Unsplit Single Clip */}
+                  <input
+                    ref={singleReplaceFileRef}
+                    type="file"
+                    accept="image/*,video/*"
+                    hidden
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) onReplaceClipMediaFromFile(clip.id, f);
+                      e.target.value = '';
+                    }}
+                  />
+                  <div className="single-media-card" id="panel-single-media-replace">
+                    {thumbUrls[clip.assetId] ? (
+                      <img
+                        className="single-media-thumb"
+                        src={thumbUrls[clip.assetId]}
+                        alt={clip.name}
+                      />
+                    ) : (
+                      <div className="single-media-thumb">
+                        {clip.type === 'video' ? <Film size={15} /> : <ImageIcon size={15} />}
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--text-primary)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={clip.name}
+                      >
+                        {clip.name}
+                      </div>
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 4 }}>
+                        <button
+                          id="btn-single-replace-upload"
+                          type="button"
+                          className="chip-btn"
+                          style={{ padding: '2px 7px', fontSize: 11 }}
+                          onClick={() => singleReplaceFileRef.current?.click()}
+                        >
+                          <ImagePlus size={11} />
+                          換相／片
+                        </button>
+                        {projectMediaAssets.length > 1 && (
+                          <button
+                            id="btn-single-replace-pick"
+                            type="button"
+                            className={`chip-btn ${showSingleMediaPicker ? 'active' : ''}`}
+                            style={{ padding: '2px 7px', fontSize: 11 }}
+                            onClick={() => setShowSingleMediaPicker((v) => !v)}
+                          >
+                            從專案揀選
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {showSingleMediaPicker && (
+                    <div className="collage-asset-picker" style={{ marginBottom: 10 }}>
+                      {projectMediaAssets.map((a) => (
+                        <button
+                          key={a.assetId}
+                          type="button"
+                          className={`collage-asset-pick-item ${
+                            clip.assetId === a.assetId ? 'active' : ''
+                          }`}
+                          title={`${a.name}${a.mediaType === 'video' ? ' (影片)' : ''}`}
+                          style={{ position: 'relative' }}
+                          onClick={() => {
+                            onReplaceClipMediaFromExisting(clip.id, a.assetId);
+                            setShowSingleMediaPicker(false);
+                          }}
+                        >
+                          {thumbUrls[a.assetId] ? (
+                            <img src={thumbUrls[a.assetId]} alt={a.name} />
+                          ) : (
+                            <span>{a.name.slice(0, 4)}</span>
+                          )}
+                          {a.mediaType === 'video' && (
+                            <span
+                              style={{
+                                position: 'absolute',
+                                bottom: 2,
+                                right: 2,
+                                background: 'rgba(15,23,42,0.75)',
+                                color: '#fff',
+                                fontSize: 9,
+                                padding: '0 3px',
+                                borderRadius: 3,
+                              }}
+                            >
+                              片
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="field-label">
                     <span>畫面適配模式</span>
                   </div>
