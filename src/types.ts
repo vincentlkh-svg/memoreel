@@ -356,6 +356,26 @@ export function getClipAssetIds(clip: ClipItem): string[] {
   return Array.from(ids);
 }
 
+export type ClipDisplayKind = 'collage' | 'video' | 'image';
+
+/**
+ * Any clip with an active split/collage layout is consistently classified as a
+ * collage clip ('collage'), regardless of whether it originated from a photo or
+ * a video. Removing the split ('single') reverts it to 'video' or 'image'.
+ */
+export function getClipDisplayKind(clip: ClipItem): ClipDisplayKind {
+  if (clip.collageLayout && clip.collageLayout !== 'single') return 'collage';
+  return clip.type === 'video' ? 'video' : 'image';
+}
+
+export function getClipDisplayLabel(clip: ClipItem): string {
+  const kind = getClipDisplayKind(clip);
+  if (kind === 'collage') return '拼貼片段';
+  if (kind === 'video') return '影片片段';
+  return '相片片段';
+}
+
+
 export function normalizeCaptionPosition(pos: CaptionPosition): CaptionGridPosition {
   if (pos === 'top') return 'top-center';
   if (pos === 'center') return 'middle-center';

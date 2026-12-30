@@ -5,6 +5,7 @@ import {
   Check,
   Film,
   Image as ImageIcon,
+  LayoutGrid,
   MapPin,
   Music,
   Play,
@@ -13,6 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { AudioTrackConfig, BuiltinTrackId, ClipItem } from '../types';
+import { getClipDisplayKind } from '../types';
 import { BUILTIN_TRACKS } from '../engine/musicSynth';
 import { formatDateShort } from '../utils/format';
 
@@ -167,36 +169,47 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
           )}
 
           <div className="media-list">
-            {clips.map((clip, idx) => (
-              <div
-                key={clip.id}
-                className={`media-item ${selectedClipId === clip.id ? 'selected' : ''}`}
-                onClick={() => onSelectClip(clip.id)}
-              >
-                {thumbUrls[clip.assetId] ? (
-                  <img className="media-thumb" src={thumbUrls[clip.assetId]} alt={clip.name} />
-                ) : (
-                  <div
-                    className="media-thumb"
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                  >
-                    {clip.type === 'video' ? <Film size={15} /> : <ImageIcon size={15} />}
-                  </div>
-                )}
+            {clips.map((clip, idx) => {
+              const kind = getClipDisplayKind(clip);
+              const kindLabel = kind === 'collage' ? '拼貼' : kind === 'video' ? '影片' : '相片';
+              return (
+                <div
+                  key={clip.id}
+                  className={`media-item ${selectedClipId === clip.id ? 'selected' : ''}`}
+                  onClick={() => onSelectClip(clip.id)}
+                >
+                  {thumbUrls[clip.assetId] ? (
+                    <img className="media-thumb" src={thumbUrls[clip.assetId]} alt={clip.name} />
+                  ) : (
+                    <div
+                      className="media-thumb"
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    >
+                      {kind === 'collage' ? (
+                        <LayoutGrid size={15} />
+                      ) : kind === 'video' ? (
+                        <Film size={15} />
+                      ) : (
+                        <ImageIcon size={15} />
+                      )}
+                    </div>
+                  )}
 
-                <div className="media-item-info">
-                  <div className="media-item-name">
-                    {idx + 1}. {clip.name}
-                  </div>
-                  <div className="media-item-meta tabular">
-                    <span>{clip.duration.toFixed(1)}s</span>
-                    {clip.takenAt && (
-                      <>
-                        <span>·</span>
-                        <span>{formatDateShort(clip.takenAt)}</span>
-                      </>
-                    )}
-                  </div>
+                  <div className="media-item-info">
+                    <div className="media-item-name">
+                      {idx + 1}. {clip.name}
+                    </div>
+                    <div className="media-item-meta tabular">
+                      <span>{kindLabel}</span>
+                      <span>·</span>
+                      <span>{clip.duration.toFixed(1)}s</span>
+                      {clip.takenAt && (
+                        <>
+                          <span>·</span>
+                          <span>{formatDateShort(clip.takenAt)}</span>
+                        </>
+                      )}
+                    </div>
                   {clip.locationName && (
                     <div
                       style={{
@@ -215,9 +228,10 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                       {clip.locationName}
                     </div>
                   )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : (

@@ -31,6 +31,7 @@ import {
   BACKGROUND_PRESETS,
   DEFAULT_KEN_BURNS_CUSTOM,
   getActiveCaptionCount,
+  getClipDisplayLabel,
 } from '../types';
 import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
@@ -384,8 +385,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const activeCapCount = getActiveCaptionCount(clip);
       const captionSummary = activeCapCount > 0 ? `${activeCapCount} 組字幕` : '未設定';
 
-      const timingSummary =
-        clip.type === 'video'
+      const timingSummary = isCollage
+        ? `${clip.duration.toFixed(1)} 秒`
+        : clip.type === 'video'
           ? `${clip.duration.toFixed(1)}s · ${clip.muted ? '靜音' : '有聲'}`
           : `${clip.duration.toFixed(1)} 秒`;
 
@@ -420,7 +422,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="inspector-header">
             <h3>
               <Sliders size={15} style={{ color: 'var(--accent)' }} />
-              {clip.type === 'video' ? '影片片段' : isCollage ? '拼貼片段' : '相片片段'}
+              {getClipDisplayLabel(clip)}
             </h3>
             <div style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
               <button
@@ -637,16 +639,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {/* Category 4: Timing & Video Audio */}
             <AccordionSection
               id="acc-section-timing"
-              title={clip.type === 'video' ? '影片裁剪與原聲' : '片段停留秒數'}
+              title={
+                isCollage
+                  ? '拼貼停留秒數'
+                  : clip.type === 'video'
+                    ? '影片裁剪與原聲'
+                    : '片段停留秒數'
+              }
               icon={<Clock size={14} />}
               summary={timingSummary}
               isOpen={openSections.timing}
               onToggle={() => toggleSection('timing')}
             >
-              {clip.type === 'image' ? (
+              {isCollage || clip.type === 'image' ? (
                 <>
                   <div className="field-label">
-                    <span>片段停留秒數</span>
+                    <span>{isCollage ? '拼貼總停留秒數' : '片段停留秒數'}</span>
                     <span className="field-value tabular">{clip.duration.toFixed(1)} 秒</span>
                   </div>
                   <input
@@ -658,9 +666,25 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     value={clip.duration}
                     onChange={(e) => {
                       const d = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({ ...c, duration: d, trimEnd: d }));
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        duration: d,
+                        trimEnd: c.type === 'image' ? d : c.trimEnd,
+                      }));
                     }}
                   />
+                  {isCollage && (
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: 'var(--text-muted)',
+                        marginTop: 7,
+                        lineHeight: 1.45,
+                      }}
+                    >
+                      各分割格內的影片裁剪與原聲，請於上方「拼貼切割與子格」逐格設定。
+                    </div>
+                  )}
                 </>
               ) : (
                 <>

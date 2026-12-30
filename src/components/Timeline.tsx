@@ -268,7 +268,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                         <div className="tl-clip-tags tabular">
                           <span className="tl-tag">{clip.duration.toFixed(1)}s</span>
                           {clip.collageLayout && clip.collageLayout !== 'single' && (
-                            <span className="tl-tag" title="多圖拼貼片段">
+                            <span className="tl-tag" title="拼貼片段">
                               {clip.collageLayout === 'grid-3x3'
                                 ? '9格'
                                 : clip.collageLayout === 'grid-2x2'
@@ -288,11 +288,37 @@ export const Timeline: React.FC<TimelineProps> = ({
                                 : '字'}
                             </span>
                           )}
-                          {clip.type === 'video' && (
-                            <span className="tl-tag" title={clip.muted ? '已靜音' : '保留原聲'}>
-                              {clip.muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
-                            </span>
-                          )}
+                          {(() => {
+                            const isCol = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
+                            if (!isCol) {
+                              return clip.type === 'video' ? (
+                                <span className="tl-tag" title={clip.muted ? '已靜音' : '保留原聲'}>
+                                  {clip.muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
+                                </span>
+                              ) : null;
+                            }
+                            const cellsList = clip.collageCells ?? [];
+                            let hasAnyVid = false;
+                            let hasSound = false;
+                            for (let ci = 0; ci < cellsList.length; ci++) {
+                              const cell = cellsList[ci];
+                              if (!cell) continue;
+                              const isPrimary =
+                                ci === 0 && cell.assetId === clip.assetId && clip.type === 'video';
+                              const isVid = cell.mediaType === 'video' || isPrimary;
+                              if (!isVid) continue;
+                              hasAnyVid = true;
+                              if (isPrimary ? !clip.muted : cell.muted === false) {
+                                hasSound = true;
+                              }
+                            }
+                            if (!hasAnyVid) return null;
+                            return (
+                              <span className="tl-tag" title={hasSound ? '拼貼含影片原聲' : '拼貼影片已靜音'}>
+                                {hasSound ? <Volume2 size={10} /> : <VolumeX size={10} />}
+                              </span>
+                            );
+                          })()}
                         </div>
                       </div>
 

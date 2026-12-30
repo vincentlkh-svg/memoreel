@@ -156,6 +156,18 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     const nextCount = getCollageCellCount(nextLayout);
     onUpdateClip((c) => {
       if (nextLayout === 'single') {
+        if (c.type === 'video') {
+          const srcDur = c.sourceDuration ?? c.duration;
+          const safeStart = Math.max(0, Math.min(c.trimStart, Math.max(0, srcDur - 0.5)));
+          const safeEnd = Math.min(srcDur, Math.max(safeStart + 0.5, c.trimEnd));
+          return {
+            ...c,
+            collageLayout: 'single',
+            trimStart: Number(safeStart.toFixed(2)),
+            trimEnd: Number(safeEnd.toFixed(2)),
+            duration: Number(Math.max(0.5, safeEnd - safeStart).toFixed(2)),
+          };
+        }
         return { ...c, collageLayout: 'single' };
       }
       const nextCells = ensureCellsArray(c, nextCount);

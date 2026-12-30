@@ -721,7 +721,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
       ...prev,
       clips: prev.clips.map((c) => {
         if (c.id !== clipId) return c;
-        if (c.type === 'video') {
+        const isCollage = Boolean(c.collageLayout && c.collageLayout !== 'single');
+        if (!isCollage && c.type === 'video') {
           const srcDur = c.sourceDuration ?? c.duration;
           const nextStart =
             trimStartDelta !== undefined
@@ -735,7 +736,11 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             duration: Number((nextEnd - nextStart).toFixed(2)),
           };
         }
-        return { ...c, duration: newDuration, trimEnd: newDuration };
+        return {
+          ...c,
+          duration: newDuration,
+          trimEnd: c.type === 'image' ? newDuration : c.trimEnd,
+        };
       }),
     }));
   };
