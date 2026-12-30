@@ -5,6 +5,7 @@ import {
   Check,
   CheckSquare,
   Film,
+  GripVertical,
   Image as ImageIcon,
   LayoutGrid,
   MapPin,
@@ -37,6 +38,7 @@ interface MediaSidebarProps {
   onSelectAllClips: () => void;
   onClearMultiSelection: () => void;
   onBatchDeleteClips: () => void;
+  onReorderClips: (fromIndex: number, toIndex: number) => void;
   onSortByDate: () => void;
   onToggleAllDateBadges: () => void;
   onToggleAllLocationBadges: () => void;
@@ -62,6 +64,7 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
   onSelectAllClips,
   onClearMultiSelection,
   onBatchDeleteClips,
+  onReorderClips,
   onSortByDate,
   onToggleAllDateBadges,
   onToggleAllLocationBadges,
@@ -72,6 +75,8 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
   const [tab, setTab] = useState<'media' | 'music'>('media');
   const [musicFilter, setMusicFilter] = useState<'all' | 'upbeat' | 'gentle'>('all');
   const [dragOver, setDragOver] = useState(false);
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
   const mediaInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
 
@@ -242,17 +247,59 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
             </div>
           )}
 
+          {!multiSelectMode && clips.length > 1 && (
+            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 6 }}>
+              提示：可上下拖曳畫面調整播放次序
+            </div>
+          )}
+
           <div className="media-list">
             {clips.map((clip, idx) => {
               const kind = getClipDisplayKind(clip);
               const kindLabel = kind === 'collage' ? '拼貼' : kind === 'video' ? '影片' : '相片';
               const isChecked = selectedSet.has(clip.id);
+              const isDraggingThis = dragIdx === idx;
+              const isDropAbove = dragIdx !== null && dragOverIdx === idx && dragIdx > idx;
+              const isDropBelow = dragIdx !== null && dragOverIdx === idx && dragIdx < idx;
               return (
                 <div
                   key={clip.id}
+                  draggable={!multiSelectMode}
                   className={`media-item ${
                     !multiSelectMode && selectedClipId === clip.id ? 'selected' : ''
-                  } ${isChecked ? 'multi-selected' : ''}`}
+                  } ${isChecked ? 'multi-selected' : ''} ${
+                    isDraggingThis ? 'dragging' : ''
+                  } ${isDropAbove ? 'drop-above' : ''} ${isDropBelow ? 'drop-below' : ''}`}
+                  onDragStart={(e) => {
+                    if (multiSelectMode) return;
+                    setDragIdx(idx);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(idx));
+                  }}
+                  onDragOver={(e) => {
+                    if (multiSelectMode || dragIdx === null) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverIdx !== idx) setDragOverIdx(idx);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverIdx === idx) setDragOverIdx(null);
+                  }}
+                  onDrop={(e) => {
+                    if (multiSelectMode) return;
+                    e.preventDefault();
+                    const fromIdx =
+                      dragIdx !== null ? dragIdx : Number(e.dataTransfer.getData('text/plain'));
+                    if (Number.isInteger(fromIdx) && fromIdx !== idx) {
+                      onReorderClips(fromIdx, idx);
+                    }
+                    setDragIdx(null);
+                    setDragOverIdx(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragIdx(null);
+                    setDragOverIdx(null);
+                  }}
                   onClick={() => {
                     if (multiSelectMode) {
                       onToggleClipSelection(clip.id);
@@ -261,14 +308,23 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                     }
                   }}
                 >
-                  {multiSelectMode && (
+                  {multiSelectMode ? (
                     <span className={`media-check ${isChecked ? 'checked' : ''}`}>
                       {isChecked && <Check size={12} strokeWidth={3} />}
+                    </span>
+                  ) : (
+                    <span className="media-drag-grip" title="按住拖曳移動次序">
+                      <GripVertical size={13} />
                     </span>
                   )}
 
                   {thumbUrls[clip.assetId] ? (
-                    <img className="media-thumb" src={thumbUrls[clip.assetId]} alt={clip.name} />
+                    <img
+                      className="media-thumb"
+                      src={thumbUrls[clip.assetId]}
+                      alt={clip.name}
+                      draggable={false}
+                    />
                   ) : (
                     <div
                       className="media-thumb"

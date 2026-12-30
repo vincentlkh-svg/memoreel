@@ -130,10 +130,20 @@ export type BuiltinTrackId =
   | 'city-breeze'
   | 'morning-sparkle'
   | 'picnic-whistle'
+  | 'tropical-beach'
+  | 'birthday-party'
+  | 'road-trip'
+  | 'cafe-bossa'
+  | 'spring-blossom'
+  | 'neon-groove'
   | 'warm-piano'
   | 'acoustic-breeze'
   | 'nostalgic-lofi'
-  | 'gentle-strings';
+  | 'gentle-strings'
+  | 'music-box'
+  | 'rainy-window'
+  | 'autumn-letter'
+  | 'sunset-cinema';
 
 export interface GpsCoords {
   lat: number;

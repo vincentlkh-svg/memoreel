@@ -1179,6 +1179,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onSelectAllClips={handleSelectAllClips}
           onClearMultiSelection={handleClearMultiSelection}
           onBatchDeleteClips={() => handleBatchDeleteClips()}
+          onReorderClips={handleReorderClips}
           onSortByDate={handleSortByDate}
           onToggleAllDateBadges={handleToggleAllDateBadges}
           onToggleAllLocationBadges={handleToggleAllLocationBadges}

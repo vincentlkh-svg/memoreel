@@ -66,7 +66,61 @@ export const BUILTIN_TRACKS: BuiltinTrackMeta[] = [
     duration: 17.778,
     accentColor: '#22C55E',
   },
-  // Warm / Gentle tracks (4 tracks)
+  {
+    id: 'tropical-beach',
+    name: '海島假期・熱帶海風',
+    mood: '熱帶度假',
+    category: 'upbeat',
+    bpm: 116,
+    duration: 16.552,
+    accentColor: '#06B6D4',
+  },
+  {
+    id: 'birthday-party',
+    name: '生日快樂・派對彩帶',
+    mood: '歡樂派對',
+    category: 'upbeat',
+    bpm: 124,
+    duration: 15.484,
+    accentColor: '#EC4899',
+  },
+  {
+    id: 'road-trip',
+    name: '公路旅行・自由微風',
+    mood: '自由旅途',
+    category: 'upbeat',
+    bpm: 114,
+    duration: 16.842,
+    accentColor: '#F59E0B',
+  },
+  {
+    id: 'cafe-bossa',
+    name: '咖啡室午後・輕快 Bossa',
+    mood: '寫意爵士',
+    category: 'upbeat',
+    bpm: 102,
+    duration: 18.824,
+    accentColor: '#D97706',
+  },
+  {
+    id: 'spring-blossom',
+    name: '櫻花漫舞・春日圓舞',
+    mood: '春日輕舞',
+    category: 'upbeat',
+    bpm: 120,
+    duration: 16.0,
+    accentColor: '#FB7185',
+  },
+  {
+    id: 'neon-groove',
+    name: '星夜霓虹・復古 Synth',
+    mood: '復古律動',
+    category: 'upbeat',
+    bpm: 115,
+    duration: 16.696,
+    accentColor: '#6366F1',
+  },
+  // Warm / Gentle tracks (8 tracks)
   {
     id: 'warm-piano',
     name: '晨光微風・溫馨鋼琴',
@@ -102,6 +156,42 @@ export const BUILTIN_TRACKS: BuiltinTrackMeta[] = [
     bpm: 68,
     duration: 28.235,
     accentColor: '#EC4899',
+  },
+  {
+    id: 'music-box',
+    name: '星空八音盒・夢幻童話',
+    mood: '童話夢幻',
+    category: 'gentle',
+    bpm: 84,
+    duration: 22.857,
+    accentColor: '#A855F7',
+  },
+  {
+    id: 'rainy-window',
+    name: '雨夜窗畔・治癒電鋼琴',
+    mood: '雨聲治癒',
+    category: 'gentle',
+    bpm: 72,
+    duration: 26.667,
+    accentColor: '#38BDF8',
+  },
+  {
+    id: 'autumn-letter',
+    name: '秋日書信・結他與鋼琴',
+    mood: '秋日溫柔',
+    category: 'gentle',
+    bpm: 80,
+    duration: 24.0,
+    accentColor: '#EA580C',
+  },
+  {
+    id: 'sunset-cinema',
+    name: '日落電影院・史詩暖弦',
+    mood: '感人史詩',
+    category: 'gentle',
+    bpm: 70,
+    duration: 27.429,
+    accentColor: '#E11D48',
   },
 ];
 
@@ -776,6 +866,371 @@ export async function renderBuiltinTrackBuffer(
       for (let s = 0; s < 8; s++) {
         scheduleSoftPercussion(ctx, bus, barStart + s * 0.5 * beat, 'shaker');
       }
+    });
+  } else if (trackId === 'tropical-beach') {
+    // Sunny F major tropical house / marimba groove (F - C - Dm - Bb)
+    const chords = [
+      [53, 57, 60, 65],
+      [52, 55, 60, 64],
+      [50, 53, 57, 62],
+      [46, 53, 58, 62],
+      [53, 57, 60, 65],
+      [52, 55, 60, 64],
+      [50, 53, 57, 62],
+      [48, 55, 60, 64],
+    ];
+    const roots = [41, 48, 50, 46, 41, 48, 50, 48];
+    const melody: Array<[number, number, number]> = [
+      [0, 77, 0.75],
+      [0.75, 76, 0.75],
+      [1.5, 72, 1.0],
+      [3.0, 74, 0.75],
+      [4.0, 76, 0.75],
+      [4.75, 79, 0.75],
+      [5.5, 76, 1.0],
+      [7.0, 72, 0.75],
+      [8.0, 74, 0.75],
+      [8.75, 77, 0.75],
+      [9.5, 76, 1.0],
+      [11.0, 74, 0.75],
+      [12.0, 70, 0.75],
+      [12.75, 74, 0.75],
+      [13.5, 72, 1.5],
+      [16.0, 81, 0.75],
+      [16.75, 79, 0.75],
+      [17.5, 77, 1.0],
+      [19.0, 76, 0.75],
+      [20.0, 79, 0.75],
+      [20.75, 76, 0.75],
+      [21.5, 72, 1.0],
+      [24.0, 74, 0.75],
+      [24.75, 77, 0.75],
+      [25.5, 79, 1.0],
+      [27.0, 77, 0.75],
+      [28.0, 76, 0.75],
+      [29.0, 74, 0.75],
+      [30.0, 72, 1.8],
+    ];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleBassNote(ctx, bus, roots[bar], barStart, 1.5 * beat, 0.21);
+      scheduleBassNote(ctx, bus, roots[bar] + 7, barStart + 2.5 * beat, 1.2 * beat, 0.17);
+      // Tropical syncopated plucks (3-3-2 feel)
+      [0, 1.5, 3.0].forEach((o) => {
+        scheduleUkuleleStrum(ctx, bus, ch, barStart + o * beat, 0.7 * beat, 0.12, o === 1.5);
+      });
+      [0, 1, 2, 3].forEach((b) => scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'kick'));
+      [1, 3].forEach((b) => scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'clap'));
+      for (let s = 0; s < 8; s++) {
+        scheduleSoftPercussion(ctx, bus, barStart + s * 0.5 * beat, 'shaker');
+      }
+    });
+    melody.forEach(([b, m, d]) => {
+      scheduleBellSparkle(ctx, bus, m, b * beat, d * beat, 0.11);
+      schedulePluckNote(ctx, bus, m - 12, b * beat, d * beat, 0.1, 2600);
+    });
+  } else if (trackId === 'birthday-party') {
+    // Festive G major celebration (G - D - Em - C) with bouncy claps & bright bells
+    const chords = [
+      [55, 59, 62, 67],
+      [54, 57, 62, 66],
+      [52, 55, 59, 64],
+      [52, 55, 60, 64],
+      [55, 59, 62, 67],
+      [54, 57, 62, 66],
+      [52, 55, 60, 64],
+      [54, 57, 62, 67],
+    ];
+    const roots = [43, 50, 40, 48, 43, 50, 48, 50];
+    const hook: Array<[number, number, number]> = [
+      [0, 74, 0.5],
+      [0.5, 74, 0.5],
+      [1.0, 76, 1.0],
+      [2.0, 74, 1.0],
+      [3.0, 79, 1.0],
+      [4.0, 78, 1.8],
+      [6.0, 74, 0.5],
+      [6.5, 74, 0.5],
+      [7.0, 76, 1.0],
+      [8.0, 79, 1.0],
+      [9.0, 83, 1.0],
+      [10.0, 81, 1.0],
+      [11.0, 79, 1.0],
+      [12.0, 76, 1.5],
+      [14.0, 79, 1.5],
+      [16.0, 86, 0.5],
+      [16.5, 86, 0.5],
+      [17.0, 83, 1.0],
+      [18.0, 79, 1.0],
+      [19.0, 83, 1.0],
+      [20.0, 81, 1.8],
+      [22.0, 78, 1.0],
+      [23.0, 79, 1.0],
+      [24.0, 83, 1.0],
+      [25.0, 81, 0.5],
+      [25.5, 79, 0.5],
+      [26.0, 76, 1.0],
+      [27.0, 79, 1.0],
+      [28.0, 81, 1.5],
+      [30.0, 79, 1.8],
+    ];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleBassNote(ctx, bus, roots[bar], barStart, 1.4 * beat, 0.22);
+      scheduleBassNote(ctx, bus, roots[bar], barStart + 2.0 * beat, 1.4 * beat, 0.2);
+      [0, 1, 2, 3].forEach((b) => {
+        scheduleSoftPianoNote(ctx, bus, ch[b % ch.length], barStart + b * beat, 0.7 * beat, 0.14);
+        scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'kick');
+      });
+      [1, 3].forEach((b) => scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'clap'));
+      [0.5, 1.5, 2.5, 3.5].forEach((o) => {
+        scheduleUkuleleStrum(ctx, bus, ch, barStart + o * beat, 0.55 * beat, 0.11, true);
+        scheduleSoftPercussion(ctx, bus, barStart + o * beat, 'shaker');
+      });
+    });
+    hook.forEach(([b, m, d]) => {
+      scheduleBellSparkle(ctx, bus, m, b * beat, d * beat, 0.12);
+      scheduleSoftPianoNote(ctx, bus, m - 12, b * beat, d * beat, 0.14);
+    });
+  } else if (trackId === 'road-trip') {
+    // Open-road D major indie acoustic drive (D - A - Bm - G) with whistle hook
+    const chords = [
+      [50, 57, 62, 66],
+      [49, 57, 61, 64],
+      [47, 54, 59, 62],
+      [47, 55, 59, 62],
+      [50, 57, 62, 66],
+      [49, 57, 61, 64],
+      [47, 55, 59, 62],
+      [49, 57, 61, 64],
+    ];
+    const roots = [38, 45, 47, 43, 38, 45, 43, 45];
+    const whistle: Array<[number, number, number]> = [
+      [0, 74, 0.8],
+      [1.0, 78, 0.8],
+      [2.0, 81, 1.2],
+      [3.5, 78, 0.5],
+      [4.0, 76, 1.4],
+      [6.0, 73, 1.2],
+      [8.0, 74, 0.8],
+      [9.0, 76, 0.8],
+      [10.0, 78, 1.4],
+      [12.0, 79, 1.2],
+      [13.5, 78, 0.5],
+      [14.0, 74, 1.6],
+      [16.0, 81, 0.8],
+      [17.0, 83, 0.8],
+      [18.0, 86, 1.4],
+      [20.0, 85, 1.2],
+      [22.0, 81, 1.4],
+      [24.0, 79, 0.8],
+      [25.0, 78, 0.8],
+      [26.0, 76, 1.2],
+      [28.0, 78, 1.2],
+      [29.5, 76, 0.5],
+      [30.0, 74, 1.8],
+    ];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleBassNote(ctx, bus, roots[bar], barStart, 1.8 * beat, 0.22);
+      scheduleBassNote(ctx, bus, roots[bar] + 7, barStart + 2.0 * beat, 1.8 * beat, 0.19);
+      [0, 0.5, 1.5, 2.0, 2.5, 3.5].forEach((o, i) => {
+        scheduleUkuleleStrum(ctx, bus, ch, barStart + o * beat, 0.75 * beat, 0.13, i % 2 === 1);
+      });
+      scheduleSoftPercussion(ctx, bus, barStart, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 1.5 * beat, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 2.0 * beat, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 1.0 * beat, 'clap');
+      scheduleSoftPercussion(ctx, bus, barStart + 3.0 * beat, 'clap');
+      for (let s = 0; s < 8; s++) {
+        scheduleSoftPercussion(ctx, bus, barStart + s * 0.5 * beat, 'shaker');
+      }
+    });
+    whistle.forEach(([b, m, d]) => {
+      scheduleWhistleLead(ctx, bus, m, b * beat, d * beat, 0.12);
+    });
+  } else if (trackId === 'cafe-bossa') {
+    // Cozy Cmaj7 - Am7 - Dm7 - G13 Bossa Nova afternoon
+    const chords = [
+      [48, 55, 59, 64, 67],
+      [45, 52, 55, 60, 64],
+      [50, 57, 60, 64, 69],
+      [43, 53, 59, 64, 67],
+      [48, 55, 59, 62, 64],
+      [45, 52, 55, 59, 64],
+      [50, 57, 60, 64, 67],
+      [43, 53, 59, 62, 67],
+    ];
+    const roots = [36, 45, 38, 43, 36, 45, 38, 43];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      // Classic Bossa bass (1, 2.5, 3)
+      scheduleBassNote(ctx, bus, roots[bar], barStart, 1.3 * beat, 0.21);
+      scheduleBassNote(ctx, bus, roots[bar] + 7, barStart + 1.5 * beat, 0.9 * beat, 0.17);
+      scheduleBassNote(ctx, bus, roots[bar], barStart + 2.5 * beat, 1.2 * beat, 0.19);
+      // Bossa clave Rhodes comping
+      [0, 1.5, 3.0].forEach((o) => {
+        scheduleRhodesChord(ctx, bus, ch.slice(1), barStart + o * beat, 1.1 * beat, 0.095);
+      });
+      // Nylon guitar playful accents
+      [0.5, 2.0, 2.5, 3.5].forEach((o, i) => {
+        schedulePluckNote(ctx, bus, ch[(i % 3) + 2], barStart + o * beat, 0.8 * beat, 0.13, 1900);
+      });
+      for (let s = 0; s < 8; s++) {
+        scheduleSoftPercussion(ctx, bus, barStart + s * 0.5 * beat, 'shaker');
+      }
+      scheduleSoftPercussion(ctx, bus, barStart, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 2.5 * beat, 'kick');
+    });
+  } else if (trackId === 'spring-blossom') {
+    // Sparkling Eb / F-feel cheerful spring dance (C - Em - F - G)
+    const chords = [
+      [60, 64, 67, 72],
+      [59, 64, 67, 71],
+      [60, 65, 69, 72],
+      [59, 62, 67, 74],
+      [60, 64, 67, 72],
+      [57, 60, 64, 69],
+      [60, 65, 69, 72],
+      [59, 62, 67, 71],
+    ];
+    const roots = [48, 52, 53, 55, 48, 45, 53, 55];
+    const arp = [0, 1, 2, 3, 2, 1, 3, 2];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleBassNote(ctx, bus, roots[bar], barStart, 1.8 * beat, 0.18);
+      scheduleBassNote(ctx, bus, roots[bar] + 7, barStart + 2.0 * beat, 1.8 * beat, 0.15);
+      scheduleWarmPadChord(ctx, bus, ch.slice(0, 3), barStart, 3.8 * beat, 0.035);
+      arp.forEach((idx, step) => {
+        const t = barStart + step * 0.5 * beat;
+        scheduleSoftPianoNote(ctx, bus, ch[idx], t, 0.85 * beat, 0.15);
+        if (step % 2 === 0) {
+          scheduleBellSparkle(ctx, bus, ch[idx] + 12, t, 0.9 * beat, 0.075);
+        }
+      });
+      scheduleSoftPercussion(ctx, bus, barStart, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 2.0 * beat, 'kick');
+      scheduleSoftPercussion(ctx, bus, barStart + 1.0 * beat, 'shaker');
+      scheduleSoftPercussion(ctx, bus, barStart + 3.0 * beat, 'shaker');
+    });
+  } else if (trackId === 'neon-groove') {
+    // Retro synthwave Am - F - C - G driving groove
+    const chords = [
+      [57, 60, 64, 69],
+      [53, 57, 60, 65],
+      [55, 60, 64, 67],
+      [55, 59, 62, 67],
+      [57, 60, 64, 69],
+      [53, 57, 60, 65],
+      [55, 60, 64, 67],
+      [52, 56, 59, 64],
+    ];
+    const roots = [45, 41, 48, 43, 45, 41, 48, 40];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      // Driving 8th-note synth bass
+      for (let s = 0; s < 8; s++) {
+        scheduleBassNote(
+          ctx,
+          bus,
+          s % 2 === 0 ? roots[bar] : roots[bar] + 12,
+          barStart + s * 0.5 * beat,
+          0.42 * beat,
+          s % 2 === 0 ? 0.2 : 0.13
+        );
+        schedulePluckNote(ctx, bus, ch[s % ch.length], barStart + s * 0.5 * beat, 0.35 * beat, 0.1, 3400);
+      }
+      scheduleWarmPadChord(ctx, bus, ch, barStart, 3.9 * beat, 0.055);
+      [0, 1, 2, 3].forEach((b) => scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'kick'));
+      [1, 3].forEach((b) => scheduleSoftPercussion(ctx, bus, barStart + b * beat, 'clap'));
+      scheduleBellSparkle(ctx, bus, ch[3] + 12, barStart + 0.5 * beat, 1.2 * beat, 0.08);
+      scheduleBellSparkle(ctx, bus, ch[2] + 12, barStart + 2.5 * beat, 1.2 * beat, 0.08);
+    });
+  } else if (trackId === 'music-box') {
+    // Delicate dreamy music-box lullaby (F - C - Dm - Bb - Gm - C)
+    const chords = [
+      [65, 69, 72, 77],
+      [64, 67, 72, 76],
+      [62, 65, 69, 74],
+      [62, 65, 70, 74],
+      [65, 69, 72, 77],
+      [64, 67, 72, 76],
+      [62, 67, 70, 74],
+      [64, 67, 72, 76],
+    ];
+    const pattern = [0, 2, 1, 3, 2, 1, 3, 2];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleWarmPadChord(ctx, bus, [ch[0] - 12, ch[1] - 12, ch[2] - 12], barStart, 4 * beat, 0.045);
+      pattern.forEach((idx, step) => {
+        scheduleBellSparkle(ctx, bus, ch[idx] + 12, barStart + step * 0.5 * beat, 1.5 * beat, 0.09);
+      });
+      scheduleSoftPianoNote(ctx, bus, ch[0] - 12, barStart, 3.5 * beat, 0.12);
+    });
+  } else if (trackId === 'rainy-window') {
+    // Cozy rainy-night Rhodes 9th chords (EbMaj9 - Cm9 - Fm9 - Bb13)
+    const chords = [
+      [51, 58, 62, 65, 67],
+      [48, 55, 58, 62, 63],
+      [53, 60, 63, 67, 68],
+      [46, 56, 62, 67, 69],
+      [51, 58, 62, 65, 70],
+      [48, 55, 58, 62, 67],
+      [53, 60, 63, 67, 72],
+      [46, 56, 62, 65, 70],
+    ];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleRhodesChord(ctx, bus, ch, barStart, 3.8 * beat, 0.11);
+      scheduleWarmPadChord(ctx, bus, ch.slice(0, 3), barStart, 4 * beat, 0.04);
+      // Gentle raindrop high piano notes
+      [1.0, 2.25, 3.25].forEach((o, i) => {
+        scheduleSoftPianoNote(ctx, bus, ch[2 + (i % 3)] + 12, barStart + o * beat, 1.6 * beat, 0.09);
+      });
+      for (let s = 0; s < 4; s++) {
+        scheduleSoftPercussion(ctx, bus, barStart + (s + 0.5) * beat, 'shaker');
+      }
+    });
+  } else if (trackId === 'autumn-letter') {
+    // Warm D major fingerpicked acoustic guitar + tender piano
+    const chords = [
+      [50, 57, 62, 66, 69],
+      [47, 54, 59, 62, 66],
+      [43, 50, 55, 59, 62],
+      [45, 52, 57, 61, 64],
+      [50, 57, 62, 66, 74],
+      [47, 54, 59, 62, 71],
+      [43, 50, 55, 59, 69],
+      [45, 52, 57, 61, 66],
+    ];
+    const finger = [0, 1, 2, 3, 4, 3, 2, 1];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      finger.forEach((idx, step) => {
+        schedulePluckNote(ctx, bus, ch[idx], barStart + step * 0.5 * beat, 1.5 * beat, 0.14, 1800);
+      });
+      scheduleSoftPianoNote(ctx, bus, ch[4] + 12, barStart + 0.5 * beat, 2.0 * beat, 0.12);
+      scheduleSoftPianoNote(ctx, bus, ch[3] + 12, barStart + 2.5 * beat, 1.5 * beat, 0.1);
+    });
+  } else if (trackId === 'sunset-cinema') {
+    // Emotional epic cinematic strings & piano octaves (C - G/B - Am - F)
+    const chords = [
+      [48, 55, 60, 64, 67],
+      [47, 55, 59, 62, 67],
+      [45, 52, 57, 60, 64],
+      [41, 48, 53, 57, 60],
+      [48, 55, 60, 64, 72],
+      [47, 55, 59, 62, 71],
+      [45, 52, 57, 60, 69],
+      [43, 50, 55, 59, 67],
+    ];
+    chords.forEach((ch, bar) => {
+      const barStart = bar * 4 * beat;
+      scheduleWarmPadChord(ctx, bus, ch, barStart, 4 * beat, 0.085);
+      scheduleBassNote(ctx, bus, ch[0] - 12, barStart, 3.8 * beat, 0.2);
+      scheduleSoftPianoNote(ctx, bus, ch[4], barStart, 2.2 * beat, 0.16);
+      scheduleSoftPianoNote(ctx, bus, ch[4] + 12, barStart + 0.04, 2.2 * beat, 0.1);
+      scheduleSoftPianoNote(ctx, bus, ch[3] + 12, barStart + 2.0 * beat, 1.9 * beat, 0.12);
     });
   } else {
     const chords = [

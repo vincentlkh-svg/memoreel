@@ -727,6 +727,43 @@ button:disabled {
   background: var(--accent-soft);
 }
 
+.media-item[draggable="true"] {
+  cursor: grab;
+}
+
+.media-item[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.media-item.dragging {
+  opacity: 0.45;
+}
+
+.media-item.drop-above {
+  box-shadow: 0 -2.5px 0 0 var(--accent);
+}
+
+.media-item.drop-below {
+  box-shadow: 0 2.5px 0 0 var(--accent);
+}
+
+.media-drag-grip {
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.45;
+  margin-left: -2px;
+  margin-right: -4px;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+
+.media-item:hover .media-drag-grip {
+  opacity: 0.95;
+  color: var(--text-secondary);
+}
+
 .media-thumb {
   width: 52px;
   height: 38px;
