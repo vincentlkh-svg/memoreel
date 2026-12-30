@@ -327,12 +327,14 @@ function drawCollageClip(
       ctx.clip();
 
       const { sw, sh } = getDrawableSize(media);
+      const isCellVideo =
+        cellSpec.mediaType === 'video' || media instanceof HTMLVideoElement;
       const kb = computeKenBurnsFromSpec(
         cellSpec.kenBurns ?? 'auto',
         cellSpec.kenBurnsCustom,
         clipIndex * 9 + i,
         progress,
-        false
+        isCellVideo
       );
 
       if (cellFit === 'blur') {

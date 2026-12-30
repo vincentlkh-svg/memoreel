@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Columns2,
   Columns3,
+  Film,
   Grid2x2,
   Grid3x3,
   Image as ImageIcon,
@@ -14,6 +15,8 @@ import {
   SlidersHorizontal,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   Wand2,
 } from 'lucide-react';
 import type { BackgroundPreset, ClipItem, CollageCell, CollageLayout } from '../types';
@@ -22,14 +25,18 @@ import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
 import { KenBurnsEditor, KEN_BURNS_OPTIONS } from './KenBurnsEditor';
 
+export interface UploadedCollageMedia {
+  assetId: string;
+  name: string;
+  mediaType: 'image' | 'video';
+}
+
 interface CollageSectionProps {
   clip: ClipItem;
   allClips: ClipItem[];
   thumbUrls: Record<string, string>;
   onUpdateClip: (updater: (clip: ClipItem) => ClipItem) => void;
-  onUploadCollageImages: (
-    files: FileList | File[]
-  ) => Promise<Array<{ assetId: string; name: string }>>;
+  onUploadCollageMedia: (files: FileList | File[]) => Promise<UploadedCollageMedia[]>;
   onPreviewProgress: (progress: number) => void;
 }
 
@@ -39,7 +46,7 @@ export const COLLAGE_LAYOUT_OPTIONS: Array<{
   desc: string;
   icon: React.ReactNode;
 }> = [
-  { value: 'single', label: '單張', desc: '1 張', icon: <Square size={14} /> },
+  { value: 'single', label: '單格', desc: '1 格', icon: <Square size={14} /> },
   { value: 'split-v', label: '左右雙格', desc: '2 直欄', icon: <Columns2 size={14} /> },
   { value: 'split-h', label: '上下雙格', desc: '2 橫列', icon: <Rows2 size={14} /> },
   { value: 'split-3v', label: '左右三格', desc: '3 直欄', icon: <Columns3 size={14} /> },
@@ -62,7 +69,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   allClips,
   thumbUrls,
   onUpdateClip,
-  onUploadCollageImages,
+  onUploadCollageMedia,
   onPreviewProgress,
 }) => {
   const layout: CollageLayout = clip.collageLayout ?? 'single';
@@ -70,7 +77,6 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const [activeCellIdx, setActiveCellIdx] = useState(0);
   const [showPicker, setShowPicker] = useState(false);
 
-  // Organized collapsible sub-groups inside the collage editor
   const [openCellPhotoBg, setOpenCellPhotoBg] = useState(true);
   const [openCellKb, setOpenCellKb] = useState(false);
   const [openGapRadius, setOpenGapRadius] = useState(false);
@@ -82,16 +88,21 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     if (activeCellIdx >= cellCount) setActiveCellIdx(0);
   }, [cellCount, activeCellIdx]);
 
-  const projectImageAssets = React.useMemo(() => {
-    const map = new Map<string, { assetId: string; name: string }>();
+  // All photos AND videos in this project available for 1-click collage placement
+  const projectMediaAssets = React.useMemo(() => {
+    const map = new Map<string, UploadedCollageMedia>();
     for (const c of allClips) {
-      if (c.type === 'image' && c.assetId && !map.has(c.assetId)) {
-        map.set(c.assetId, { assetId: c.assetId, name: c.name });
+      if (c.assetId && !map.has(c.assetId)) {
+        map.set(c.assetId, { assetId: c.assetId, name: c.name, mediaType: c.type });
       }
       if (c.collageCells) {
         for (const cell of c.collageCells) {
           if (cell?.assetId && !map.has(cell.assetId)) {
-            map.set(cell.assetId, { assetId: cell.assetId, name: cell.name ?? '拼貼相片' });
+            map.set(cell.assetId, {
+              assetId: cell.assetId,
+              name: cell.name ?? '拼貼素材',
+              mediaType: cell.mediaType ?? 'image',
+            });
           }
         }
       }
@@ -106,11 +117,15 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
       if (i === 0) {
         return {
           assetId: c.assetId,
+          mediaType: c.type,
           name: c.name,
           kenBurns: c.kenBurns,
           kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: 'cover',
           backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+          trimStart: c.trimStart,
+          muted: c.muted,
+          volume: c.volume,
         };
       }
       return null;
@@ -155,22 +170,26 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   };
 
   const handleAutoFillFromProject = () => {
-    if (projectImageAssets.length === 0) return;
+    if (projectMediaAssets.length === 0) return;
     const kbCycle: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
     onUpdateClip((c) => {
       const cells = ensureCellsArray(c, cellCount);
       let cursor = 0;
       for (let i = 0; i < cellCount; i++) {
         if (!cells[i]) {
-          const candidate = projectImageAssets[(i + cursor) % projectImageAssets.length];
+          const candidate = projectMediaAssets[(i + cursor) % projectMediaAssets.length];
           cursor++;
           cells[i] = {
             assetId: candidate.assetId,
+            mediaType: candidate.mediaType,
             name: candidate.name,
-            kenBurns: kbCycle[i % kbCycle.length],
+            kenBurns: candidate.mediaType === 'video' ? 'none' : kbCycle[i % kbCycle.length],
             kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
             fitMode: 'cover',
             backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+            trimStart: 0,
+            muted: true,
+            volume: 0.8,
           };
         }
       }
@@ -179,7 +198,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   };
 
   const handleUploadIntoCell = async (files: FileList | File[]) => {
-    const uploaded = await onUploadCollageImages(files);
+    const uploaded = await onUploadCollageMedia(files);
     if (uploaded.length === 0) return;
     const kbCycle: CollageCell['kenBurns'][] = ['zoom-in', 'pan-right', 'zoom-out', 'pan-left'];
     onUpdateClip((c) => {
@@ -189,11 +208,17 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
         if (slot >= cellCount) break;
         cells[slot] = {
           assetId: item.assetId,
+          mediaType: item.mediaType,
           name: item.name,
-          kenBurns: cells[slot]?.kenBurns ?? kbCycle[slot % kbCycle.length],
+          kenBurns:
+            cells[slot]?.kenBurns ??
+            (item.mediaType === 'video' ? 'none' : kbCycle[slot % kbCycle.length]),
           kenBurnsCustom: cells[slot]?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: cells[slot]?.fitMode ?? 'cover',
           backgroundPreset: cells[slot]?.backgroundPreset ?? c.backgroundPreset ?? 'warm-paper',
+          trimStart: 0,
+          muted: slot === 0 && item.mediaType === 'video' ? false : true,
+          volume: 0.8,
         };
         slot++;
       }
@@ -203,13 +228,16 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   const cells = layout !== 'single' ? ensureCellsArray(clip, cellCount) : [];
   const activeCell = cells[activeCellIdx] ?? null;
+  const activeCellIsVideo =
+    activeCell?.mediaType === 'video' ||
+    (activeCellIdx === 0 && activeCell?.assetId === clip.assetId && clip.type === 'video');
   const activeCellFit =
     activeCell?.fitMode === 'contain' ? 'frame' : activeCell?.fitMode ?? 'cover';
   const activeCellBg: BackgroundPreset =
     activeCell?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper';
 
   const cellFitSummary = !activeCell
-    ? '未放相片'
+    ? '未放素材'
     : activeCellFit === 'cover'
       ? '填滿格子'
       : activeCellFit === 'blur'
@@ -249,7 +277,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           <input
             ref={singleCellFileRef}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*"
             multiple
             hidden
             onChange={(e) => {
@@ -260,7 +288,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           <input
             ref={batchFilesRef}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*"
             multiple
             hidden
             onChange={(e) => {
@@ -269,18 +297,17 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             }}
           />
 
-          {/* Quick Fill Actions + Interactive Visual Slot Selector */}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button
               id="btn-collage-autofill"
               type="button"
               className="chip-btn"
               onClick={handleAutoFillFromProject}
-              disabled={projectImageAssets.length === 0}
-              title="自動用本專案其他相片填滿空白格"
+              disabled={projectMediaAssets.length === 0}
+              title="自動用本專案其他相片或影片填滿空白格"
             >
               <Wand2 size={11} />
-              一鍵填入專案相片
+              一鍵填入專案素材
             </button>
             <button
               id="btn-collage-batch-upload"
@@ -289,13 +316,16 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               onClick={() => batchFilesRef.current?.click()}
             >
               <ImagePlus size={11} />
-              批次上傳多張相
+              批次上傳相／片
             </button>
           </div>
 
           <div className={`collage-slots-grid ${gridColsClass}`}>
             {cells.map((cell, idx) => {
               const thumb = cell?.assetId ? thumbUrls[cell.assetId] : undefined;
+              const isVid =
+                cell?.mediaType === 'video' ||
+                (idx === 0 && cell?.assetId === clip.assetId && clip.type === 'video');
               return (
                 <button
                   key={idx}
@@ -311,25 +341,28 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                     <img src={thumb} alt={`格 ${idx + 1}`} />
                   ) : (
                     <span className="collage-slot-empty">
-                      <Plus size={14} />
+                      {isVid ? <Film size={14} /> : <Plus size={14} />}
                       格 {idx + 1}
                     </span>
                   )}
                   <span className="collage-slot-badge">{idx + 1}</span>
                   {cell && (
-                    <span className="collage-slot-kb">{getKbShortLabel(cell.kenBurns)}</span>
+                    <span className="collage-slot-kb">
+                      {isVid ? '片·' : ''}
+                      {getKbShortLabel(cell.kenBurns)}
+                    </span>
                   )}
                 </button>
               );
             })}
           </div>
 
-          {/* Sub-Accordion 1: Active Cell Photo, Fit Mode & Per-Cell Background */}
+          {/* Sub-Accordion 1: Active Cell Media, Audio (if video) & Background */}
           <AccordionSection
             id="acc-collage-cell-bg"
             variant="sub"
-            title={`第 ${activeCellIdx + 1} 格・相片與背景`}
-            icon={<ImageIcon size={13} />}
+            title={`第 ${activeCellIdx + 1} 格・素材與背景`}
+            icon={activeCellIsVideo ? <Film size={13} /> : <ImageIcon size={13} />}
             summary={cellFitSummary}
             isOpen={openCellPhotoBg}
             onToggle={() => setOpenCellPhotoBg((v) => !v)}
@@ -342,7 +375,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                 onClick={() => singleCellFileRef.current?.click()}
               >
                 <ImagePlus size={11} />
-                {activeCell ? '換相片' : '上傳相片'}
+                {activeCell ? '換相／片' : '上傳相／片'}
               </button>
               <button
                 id="btn-cell-pick-existing"
@@ -368,23 +401,29 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
             {showPicker && (
               <div className="collage-asset-picker" style={{ marginBottom: 8 }}>
-                {projectImageAssets.map((a) => (
+                {projectMediaAssets.map((a) => (
                   <button
                     key={a.assetId}
                     type="button"
                     className={`collage-asset-pick-item ${
                       activeCell?.assetId === a.assetId ? 'active' : ''
                     }`}
-                    title={a.name}
+                    title={`${a.name}${a.mediaType === 'video' ? ' (影片)' : ''}`}
+                    style={{ position: 'relative' }}
                     onClick={() => {
                       updateCell(activeCellIdx, (prev) => ({
                         assetId: a.assetId,
+                        mediaType: a.mediaType,
                         name: a.name,
-                        kenBurns: prev?.kenBurns ?? 'auto',
+                        kenBurns:
+                          prev?.kenBurns ?? (a.mediaType === 'video' ? 'none' : 'auto'),
                         kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
                         fitMode: prev?.fitMode ?? 'cover',
                         backgroundPreset:
                           prev?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper',
+                        trimStart: prev?.trimStart ?? 0,
+                        muted: prev?.muted ?? true,
+                        volume: prev?.volume ?? 0.8,
                       }));
                       setShowPicker(false);
                     }}
@@ -394,6 +433,22 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                     ) : (
                       <span>{a.name.slice(0, 4)}</span>
                     )}
+                    {a.mediaType === 'video' && (
+                      <span
+                        style={{
+                          position: 'absolute',
+                          bottom: 2,
+                          right: 2,
+                          background: 'rgba(15,23,42,0.75)',
+                          color: '#fff',
+                          fontSize: 9,
+                          padding: '0 3px',
+                          borderRadius: 3,
+                        }}
+                      >
+                        片
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -401,8 +456,58 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
             {activeCell ? (
               <>
+                {activeCellIsVideo && !(activeCellIdx === 0 && activeCell.assetId === clip.assetId && clip.type === 'video') && (
+                  <div
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      background: 'var(--bg-app)',
+                      marginBottom: 8,
+                    }}
+                  >
+                    <div className="toggle-row" style={{ padding: 0 }}>
+                      <span style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        {activeCell.muted !== false ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                        此格影片原聲
+                      </span>
+                      <button
+                        type="button"
+                        className={`switch ${activeCell.muted === false ? 'on' : ''}`}
+                        onClick={() =>
+                          updateCell(activeCellIdx, (prev) =>
+                            prev ? { ...prev, muted: prev.muted === false ? true : false } : prev
+                          )
+                        }
+                      />
+                    </div>
+                    {activeCell.muted === false && (
+                      <div style={{ marginTop: 6 }}>
+                        <div className="field-label" style={{ marginBottom: 2 }}>
+                          <span style={{ fontSize: 11, fontWeight: 500 }}>原聲音量</span>
+                          <span className="field-value tabular">
+                            {Math.round((activeCell.volume ?? 0.8) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          className="range-slider"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={activeCell.volume ?? 0.8}
+                          onChange={(e) =>
+                            updateCell(activeCellIdx, (prev) =>
+                              prev ? { ...prev, volume: Number(e.target.value) } : prev
+                            )
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div className="field-label" style={{ marginBottom: 5 }}>
-                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>此格相片適配與背景</span>
+                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>此格適配與背景</span>
                 </div>
                 <div className="option-grid-3" style={{ marginBottom: 8 }}>
                   <button
@@ -467,7 +572,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               </>
             ) : (
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                此格尚未放入相片，請按上方「上傳相片」或「從專案揀選」。
+                此格尚未放入相片或影片，請按上方「上傳相／片」或「從專案揀選」。
               </div>
             )}
           </AccordionSection>
@@ -541,7 +646,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               </div>
               <div>
                 <div className="field-label" style={{ marginBottom: 3 }}>
-                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>相片圓角</span>
+                  <span style={{ fontWeight: 500, fontSize: 11.5 }}>格子圓角</span>
                   <span className="field-value tabular">{clip.collageRadius ?? 14}px</span>
                 </div>
                 <input

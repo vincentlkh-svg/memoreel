@@ -227,39 +227,66 @@ export async function ingestMediaFile(
 }
 
 /**
- * Saves an uploaded photo into IndexedDB without creating a new timeline clip,
- * used when adding photos directly into a multi-photo collage slot.
+ * Saves an uploaded photo or video into IndexedDB without creating a new timeline clip,
+ * used when adding media directly into a multi-cell collage slot.
  */
-export async function ingestImageAssetOnly(
+export async function ingestCollageMediaAssetOnly(
   projectId: string,
   file: File
-): Promise<{ asset: AssetRecord; thumbDataUrl: string }> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error(`拼貼格目前僅支援相片檔案：${file.name}`);
+): Promise<{ asset: AssetRecord; thumbDataUrl?: string }> {
+  const isImage = file.type.startsWith('image/');
+  const isVideo = file.type.startsWith('video/');
+  if (!isImage && !isVideo) {
+    throw new Error(`不支援的檔案格式：${file.name}`);
   }
   const assetId = generateId('asset');
-  const exif = await extractExifMetadata(file);
-  const locationName = resolveOfflineLocation(exif.gps);
-  const { thumbBlob, dataUrl, width, height } = await createThumbnailFromImage(file);
-  const asset: AssetRecord = {
-    id: assetId,
-    projectId,
-    type: 'image',
-    name: file.name,
-    mimeType: file.type || 'image/jpeg',
-    blob: file,
-    thumbBlob,
-    width,
-    height,
-    takenAt: exif.takenAt,
-    gps: exif.gps,
-    locationName,
-    size: file.size,
-    createdAt: Date.now(),
-  };
-  await saveAsset(asset);
-  return { asset, thumbDataUrl: dataUrl };
+
+  if (isImage) {
+    const exif = await extractExifMetadata(file);
+    const locationName = resolveOfflineLocation(exif.gps);
+    const { thumbBlob, dataUrl, width, height } = await createThumbnailFromImage(file);
+    const asset: AssetRecord = {
+      id: assetId,
+      projectId,
+      type: 'image',
+      name: file.name,
+      mimeType: file.type || 'image/jpeg',
+      blob: file,
+      thumbBlob,
+      width,
+      height,
+      takenAt: exif.takenAt,
+      gps: exif.gps,
+      locationName,
+      size: file.size,
+      createdAt: Date.now(),
+    };
+    await saveAsset(asset);
+    return { asset, thumbDataUrl: dataUrl };
+  } else {
+    const { thumbBlob, dataUrl, width, height, duration } = await extractVideoMetadata(file);
+    const safeDur = Math.max(0.5, Number(duration.toFixed(2)));
+    const asset: AssetRecord = {
+      id: assetId,
+      projectId,
+      type: 'video',
+      name: file.name,
+      mimeType: file.type || 'video/mp4',
+      blob: file,
+      thumbBlob,
+      width,
+      height,
+      duration: safeDur,
+      takenAt: file.lastModified || Date.now(),
+      size: file.size,
+      createdAt: Date.now(),
+    };
+    await saveAsset(asset);
+    return { asset, thumbDataUrl: dataUrl };
+  }
 }
+
+export const ingestImageAssetOnly = ingestCollageMediaAssetOnly;
 
 /**
  * Creates a ready-to-explore sample memory project showcasing upbeat music,

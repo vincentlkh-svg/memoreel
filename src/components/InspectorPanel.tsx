@@ -37,7 +37,11 @@ import { reverseGeocodeOnline } from '../utils/location';
 import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
 import { CaptionEditorSection } from './CaptionEditorSection';
-import { COLLAGE_LAYOUT_OPTIONS, CollageSection } from './CollageSection';
+import {
+  COLLAGE_LAYOUT_OPTIONS,
+  CollageSection,
+  type UploadedCollageMedia,
+} from './CollageSection';
 import { KenBurnsEditor } from './KenBurnsEditor';
 
 interface InspectorPanelProps {
@@ -51,9 +55,7 @@ interface InspectorPanelProps {
   onMoveClip: (clipId: string, delta: -1 | 1) => void;
   onDeleteClip: (clipId: string) => void;
   onPreviewClipProgress: (clipId: string, progress: number) => void;
-  onUploadCollageImages: (
-    files: FileList | File[]
-  ) => Promise<Array<{ assetId: string; name: string }>>;
+  onUploadCollageMedia: (files: FileList | File[]) => Promise<UploadedCollageMedia[]>;
   onApplyBackgroundToAll: (preset: BackgroundPreset) => void;
   onApplyTransitionToAll: (type: TransitionType, duration: number) => void;
   onUpdateAudio: (updater: (audio: AudioTrackConfig) => AudioTrackConfig) => void;
@@ -92,7 +94,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onMoveClip,
   onDeleteClip,
   onPreviewClipProgress,
-  onUploadCollageImages,
+  onUploadCollageMedia,
   onApplyBackgroundToAll,
   onApplyTransitionToAll,
   onUpdateAudio,
@@ -463,26 +465,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
 
           <div className="panel-scroll acc-container">
-            {/* Category 1: Multi-Photo Collage & Sub-Cells */}
-            {clip.type === 'image' && (
-              <AccordionSection
-                id="acc-section-collage"
-                title="拼貼切割與子格"
-                icon={<LayoutGrid size={14} />}
-                summary={collageLabel}
-                isOpen={openSections.collage}
-                onToggle={() => toggleSection('collage')}
-              >
-                <CollageSection
-                  clip={clip}
-                  allClips={clips}
-                  thumbUrls={thumbUrls}
-                  onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
-                  onUploadCollageImages={onUploadCollageImages}
-                  onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
-                />
-              </AccordionSection>
-            )}
+            {/* Category 1: Multi-Photo/Video Collage & Sub-Cells (enabled for BOTH images and videos!) */}
+            <AccordionSection
+              id="acc-section-collage"
+              title="拼貼切割與子格"
+              icon={<LayoutGrid size={14} />}
+              summary={collageLabel}
+              isOpen={openSections.collage}
+              onToggle={() => toggleSection('collage')}
+            >
+              <CollageSection
+                clip={clip}
+                allClips={clips}
+                thumbUrls={thumbUrls}
+                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
+                onUploadCollageMedia={onUploadCollageMedia}
+                onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
+              />
+            </AccordionSection>
 
             {/* Category 2: Framing, Background, Ken Burns & Filter */}
             <AccordionSection
@@ -573,7 +573,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               )}
 
-              {clip.type === 'image' && !isCollage && (
+              {!isCollage && (
                 <>
                   <div className="field-label" style={{ marginTop: 14 }}>
                     <span>Ken Burns 動態運鏡</span>

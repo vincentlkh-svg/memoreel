@@ -339,27 +339,56 @@ export async function exportProjectToMp4(
         for (const id of getClipAssetIds(frameState.incoming.slot.clip)) keepIds.add(id);
       }
 
-      // Load all active single or collage cell assets and seek active videos
+      // Load all active single or collage cell assets and seek ALL active videos
       for (const id of keepIds) {
         await ensureAsset(id);
       }
-      if (frameState.primary && frameState.primary.slot.clip.type === 'video') {
-        const item = loaded.get(frameState.primary.slot.clip.assetId);
-        if (item?.kind === 'video') {
-          await seekVideoExact(
-            item.drawable as HTMLVideoElement,
-            frameState.primary.slot.clip.trimStart + frameState.primary.localTime
-          );
+
+      const seekVideosForClip = async (
+        clipItem: ProjectData['clips'][number],
+        localTime: number
+      ) => {
+        const isCollageClip = Boolean(
+          clipItem.collageLayout && clipItem.collageLayout !== 'single'
+        );
+        const seeked = new Set<string>();
+
+        const seekOne = async (assetId: string, trimStart: number) => {
+          if (seeked.has(assetId)) return;
+          const item = loaded.get(assetId);
+          if (!item || item.kind !== 'video') return;
+          seeked.add(assetId);
+          const video = item.drawable as HTMLVideoElement;
+          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+          const usable = dur > trimStart + 0.1 ? dur - trimStart : 0;
+          const target = usable > 0 ? trimStart + (localTime % usable) : trimStart + localTime;
+          await seekVideoExact(video, target);
+        };
+
+        if (isCollageClip && clipItem.collageCells) {
+          for (let i = 0; i < clipItem.collageCells.length; i++) {
+            const cell = clipItem.collageCells[i];
+            if (!cell?.assetId) continue;
+            const trimStart =
+              i === 0 && clipItem.type === 'video' && cell.assetId === clipItem.assetId
+                ? clipItem.trimStart
+                : cell.trimStart ?? 0;
+            await seekOne(cell.assetId, trimStart);
+          }
+          // Fallback for cell 0 if collageCells[0] was null
+          if (!clipItem.collageCells[0] && clipItem.type === 'video') {
+            await seekOne(clipItem.assetId, clipItem.trimStart);
+          }
+        } else if (clipItem.type === 'video') {
+          await seekOne(clipItem.assetId, clipItem.trimStart);
         }
+      };
+
+      if (frameState.primary) {
+        await seekVideosForClip(frameState.primary.slot.clip, frameState.primary.localTime);
       }
-      if (frameState.incoming && frameState.incoming.slot.clip.type === 'video') {
-        const item = loaded.get(frameState.incoming.slot.clip.assetId);
-        if (item?.kind === 'video') {
-          await seekVideoExact(
-            item.drawable as HTMLVideoElement,
-            frameState.incoming.slot.clip.trimStart + frameState.incoming.localTime
-          );
-        }
+      if (frameState.incoming) {
+        await seekVideosForClip(frameState.incoming.slot.clip, frameState.incoming.localTime);
       }
 
       if (loaded.size > 24) {

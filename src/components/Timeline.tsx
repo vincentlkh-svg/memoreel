@@ -3,6 +3,7 @@ import {
   Film,
   Music,
   Plus,
+  Scissors,
   Sparkles,
   Type,
   Volume2,
@@ -26,6 +27,7 @@ interface TimelineProps {
   onReorderClips: (fromIndex: number, toIndex: number) => void;
   onResizeClip: (clipId: string, newDuration: number, trimStartDelta?: number) => void;
   onQuickAddMedia: () => void;
+  onSplitAtPlayhead: () => void;
   onSelectMusicTab?: () => void;
 }
 
@@ -41,12 +43,17 @@ export const Timeline: React.FC<TimelineProps> = ({
   onReorderClips,
   onResizeClip,
   onQuickAddMedia,
+  onSplitAtPlayhead,
 }) => {
   // Pixels per second: supports zooming out to 10px/s for 10-minute timelines, or in to 110px/s
   const [pxPerSec, setPxPerSec] = useState(44);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+
+  const canSplitNow = layout.slots.some(
+    (s) => currentTime >= s.start + 0.4 && currentTime <= s.end - 0.4
+  );
 
   const displayDuration = Math.max(layout.totalDuration + 6, 20);
   const canvasWidth = Math.max(760, Math.ceil(displayDuration * pxPerSec) + 40);
@@ -108,7 +115,6 @@ export const Timeline: React.FC<TimelineProps> = ({
         const nextDur = Number(clamp(initDur + dt, 0.5, maxDur).toFixed(1));
         onResizeClip(clip.id, nextDur);
       } else if (clip.type === 'video') {
-        // Left trim for video clips
         const delta = clamp(dt, -clip.trimStart, initDur - 0.5);
         const nextDur = Number((initDur - delta).toFixed(1));
         onResizeClip(clip.id, nextDur, Number(delta.toFixed(1)));
@@ -146,6 +152,16 @@ export const Timeline: React.FC<TimelineProps> = ({
           <button id="btn-timeline-add" className="btn btn-secondary btn-sm" onClick={onQuickAddMedia}>
             <Plus size={14} />
             加入素材
+          </button>
+          <button
+            id="btn-timeline-split"
+            className="btn btn-secondary btn-sm"
+            disabled={!canSplitNow}
+            title="在目前播放頭位置將影片或相片一分為二"
+            onClick={onSplitAtPlayhead}
+          >
+            <Scissors size={13} />
+            剪開片段
           </button>
           <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }} className="tabular">
             共 {layout.slots.length} 個片段 · 總長 {formatTimecode(layout.totalDuration)}

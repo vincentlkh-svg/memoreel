@@ -49,16 +49,19 @@ export function computeBgmGainAtTime(
     gain *= Math.max(0, (trackEnd - t) / track.fadeOut);
   }
 
-  // Optional ducking during unmuted video clips
+  // Optional ducking during unmuted video clips (or unmuted video collage sub-cells)
   if (track.duckOnVideoAudio) {
-    const hasAudibleVideo = layout.slots.some(
-      (s) =>
-        s.clip.type === 'video' &&
-        !s.clip.muted &&
-        s.clip.volume > 0.05 &&
-        t >= s.start &&
-        t <= s.end
-    );
+    const hasAudibleVideo = layout.slots.some((s) => {
+      if (t < s.start || t > s.end) return false;
+      if (s.clip.type === 'video' && !s.clip.muted && s.clip.volume > 0.05) return true;
+      return Boolean(
+        s.clip.collageLayout &&
+          s.clip.collageLayout !== 'single' &&
+          s.clip.collageCells?.some(
+            (cell) => cell?.mediaType === 'video' && cell.muted === false && (cell.volume ?? 0.8) > 0.05
+          )
+      );
+    });
     if (hasAudibleVideo) {
       gain *= 0.35;
     }
@@ -223,9 +226,16 @@ export async function renderMixedAudioOffline(
   const totalDuration = layout.totalDuration;
   if (totalDuration <= 0) return null;
 
-  const hasUnmutedVideo = layout.slots.some(
-    (s) => s.clip.type === 'video' && !s.clip.muted && s.clip.volume > 0.01
-  );
+  const hasUnmutedVideo = layout.slots.some((s) => {
+    if (s.clip.type === 'video' && !s.clip.muted && s.clip.volume > 0.01) return true;
+    return Boolean(
+      s.clip.collageLayout &&
+        s.clip.collageLayout !== 'single' &&
+        s.clip.collageCells?.some(
+          (cell) => cell?.mediaType === 'video' && cell.muted === false && (cell.volume ?? 0.8) > 0.01
+        )
+    );
+  });
   if (!audioTrack && !hasUnmutedVideo) return null;
 
   const totalFrames = Math.ceil(totalDuration * sampleRate);
@@ -240,7 +250,6 @@ export async function renderMixedAudioOffline(
       const segDur = trimEnd - trimStart;
 
       const bgmGain = offline.createGain();
-      // Sample envelope every 0.15s for smooth fade-in, fade-out, and video-audio ducking
       const step = 0.15;
       bgmGain.gain.setValueAtTime(
         computeBgmGainAtTime(0, totalDuration, audioTrack, layout),
@@ -269,30 +278,70 @@ export async function renderMixedAudioOffline(
     }
   }
 
-  // 2. Schedule unmuted video clip audio
-  for (const slot of layout.slots) {
-    if (slot.clip.type !== 'video' || slot.clip.muted || slot.clip.volume <= 0.01) continue;
+  // 2. Schedule unmuted video clip audio (single videos AND unmuted video collage sub-cells)
+  const scheduleVideoAudio = async (
+    assetId: string,
+    slotStart: number,
+    slotEnd: number,
+    slotDuration: number,
+    trimStart: number,
+    volume: number
+  ) => {
     try {
-      const asset = await getAsset(slot.clip.assetId);
-      if (!asset) continue;
+      const asset = await getAsset(assetId);
+      if (!asset || asset.type !== 'video') return;
       const arr = await asset.blob.arrayBuffer();
       const decoded = await offline.decodeAudioData(arr.slice(0));
       const src = offline.createBufferSource();
       src.buffer = decoded;
       const g = offline.createGain();
-      g.gain.setValueAtTime(slot.clip.volume, slot.start);
-      // Gentle 0.1s anti-click edges
-      g.gain.setValueAtTime(0.0001, slot.start);
-      g.gain.linearRampToValueAtTime(slot.clip.volume, Math.min(slot.end, slot.start + 0.08));
-      g.gain.setValueAtTime(slot.clip.volume, Math.max(slot.start, slot.end - 0.08));
-      g.gain.linearRampToValueAtTime(0.0001, slot.end);
+      g.gain.setValueAtTime(0.0001, slotStart);
+      g.gain.linearRampToValueAtTime(volume, Math.min(slotEnd, slotStart + 0.08));
+      g.gain.setValueAtTime(volume, Math.max(slotStart, slotEnd - 0.08));
+      g.gain.linearRampToValueAtTime(0.0001, slotEnd);
       src.connect(g);
       g.connect(offline.destination);
-      const offset = Math.max(0, Math.min(slot.clip.trimStart, decoded.duration - 0.05));
-      const dur = Math.min(slot.duration, Math.max(0.05, decoded.duration - offset));
-      src.start(slot.start, offset, dur);
+      const offset = Math.max(0, Math.min(trimStart, decoded.duration - 0.05));
+      const dur = Math.min(slotDuration, Math.max(0.05, decoded.duration - offset));
+      src.start(slotStart, offset, dur);
     } catch {
       // Video has no audio track or unsupported codec — skip cleanly
+    }
+  };
+
+  for (const slot of layout.slots) {
+    const scheduled = new Set<string>();
+    if (slot.clip.type === 'video' && !slot.clip.muted && slot.clip.volume > 0.01) {
+      scheduled.add(slot.clip.assetId);
+      await scheduleVideoAudio(
+        slot.clip.assetId,
+        slot.start,
+        slot.end,
+        slot.duration,
+        slot.clip.trimStart,
+        slot.clip.volume
+      );
+    }
+    if (slot.clip.collageLayout && slot.clip.collageLayout !== 'single' && slot.clip.collageCells) {
+      for (const cell of slot.clip.collageCells) {
+        if (
+          cell?.assetId &&
+          cell.mediaType === 'video' &&
+          cell.muted === false &&
+          (cell.volume ?? 0.8) > 0.01 &&
+          !scheduled.has(cell.assetId)
+        ) {
+          scheduled.add(cell.assetId);
+          await scheduleVideoAudio(
+            cell.assetId,
+            slot.start,
+            slot.end,
+            slot.duration,
+            cell.trimStart ?? 0,
+            cell.volume ?? 0.8
+          );
+        }
+      }
     }
   }
 

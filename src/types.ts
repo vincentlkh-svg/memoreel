@@ -32,11 +32,15 @@ export type CollageBgMode = 'preset' | 'blur';
 
 export interface CollageCell {
   assetId: string;
+  mediaType?: 'image' | 'video';
   name?: string;
   kenBurns: KenBurnsType;
   kenBurnsCustom?: KenBurnsCustomConfig;
   fitMode?: 'cover' | 'blur' | 'frame' | 'contain';
   backgroundPreset?: BackgroundPreset;
+  trimStart?: number;
+  muted?: boolean;
+  volume?: number;
 }
 
 export type BackgroundPreset =

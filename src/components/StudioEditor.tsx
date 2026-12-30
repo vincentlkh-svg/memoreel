@@ -212,40 +212,95 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         }
       }
 
-      // Sync video element positions & audio volumes
+      // Sync ALL video elements (single clips AND video collage sub-cells)
       const syncVideoForSlot = (
         slotInfo: { slot: { clip: ClipItem }; localTime: number } | undefined
       ) => {
         if (!slotInfo) return;
         const { clip } = slotInfo.slot;
-        if (clip.type !== 'video') return;
-        const loaded = cache.getSync(clip.assetId);
-        if (!loaded || loaded.kind !== 'video') return;
-        const video = loaded.video;
-        const targetSec = clip.trimStart + slotInfo.localTime;
-        video.muted = previewMutedRef.current || clip.muted;
-        video.volume = clamp(clip.volume, 0, 1);
+        const isCollageClip = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
+        const synced = new Set<string>();
 
-        if (isPlayingRef.current) {
-          if (Math.abs(video.currentTime - targetSec) > 0.35) {
-            try {
-              video.currentTime = targetSec;
-            } catch {
-              // ignore
+        const syncOneVideo = (
+          assetId: string,
+          trimStart: number,
+          muted: boolean,
+          volume: number
+        ) => {
+          if (synced.has(assetId)) return;
+          const loaded = cache.getSync(assetId);
+          if (!loaded || loaded.kind !== 'video') return;
+          synced.add(assetId);
+          const video = loaded.video;
+          const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+          const usable = dur > trimStart + 0.1 ? dur - trimStart : 0;
+          const targetSec =
+            usable > 0 ? trimStart + (slotInfo.localTime % usable) : trimStart + slotInfo.localTime;
+          video.muted = previewMutedRef.current || muted;
+          video.volume = clamp(volume, 0, 1);
+
+          if (isPlayingRef.current) {
+            if (Math.abs(video.currentTime - targetSec) > 0.35) {
+              try {
+                video.currentTime = targetSec;
+              } catch {
+                // ignore
+              }
+            }
+            if (video.paused) {
+              void video.play().catch(() => {});
+            }
+          } else if (syncVideoSeek) {
+            if (!video.paused) video.pause();
+            if (Math.abs(video.currentTime - targetSec) > 0.04) {
+              const redrawAfterSeek = () => {
+                if (!isPlayingRef.current && canvasRef.current) {
+                  const c2 = canvasRef.current.getContext('2d');
+                  if (c2) {
+                    const fs = resolveActiveFrame(layoutRef.current, currentTimeRef.current);
+                    const dims = getCanvasDimensions(projectRef.current.aspectRatio, 'preview');
+                    compositorRef.current!.render(
+                      c2,
+                      fs,
+                      (id) => {
+                        const it = cache.getSync(id);
+                        return it ? (it.kind === 'image' ? it.image : it.video) : null;
+                      },
+                      projectRef.current.globalFilter,
+                      dims.width,
+                      dims.height
+                    );
+                  }
+                }
+              };
+              video.addEventListener('seeked', redrawAfterSeek, { once: true });
+              try {
+                video.currentTime = targetSec;
+              } catch {
+                video.removeEventListener('seeked', redrawAfterSeek);
+              }
             }
           }
-          if (video.paused) {
-            void video.play().catch(() => {});
+        };
+
+        if (isCollageClip && clip.collageCells) {
+          for (let i = 0; i < clip.collageCells.length; i++) {
+            const cell = clip.collageCells[i];
+            if (!cell?.assetId) continue;
+            const isPrimaryCell =
+              i === 0 && cell.assetId === clip.assetId && clip.type === 'video';
+            syncOneVideo(
+              cell.assetId,
+              isPrimaryCell ? clip.trimStart : cell.trimStart ?? 0,
+              isPrimaryCell ? clip.muted : cell.muted !== false,
+              isPrimaryCell ? clip.volume : cell.volume ?? 0.8
+            );
           }
-        } else if (syncVideoSeek) {
-          if (!video.paused) video.pause();
-          if (Math.abs(video.currentTime - targetSec) > 0.04) {
-            try {
-              video.currentTime = targetSec;
-            } catch {
-              // ignore
-            }
+          if (!clip.collageCells[0] && clip.type === 'video') {
+            syncOneVideo(clip.assetId, clip.trimStart, clip.muted, clip.volume);
           }
+        } else if (clip.type === 'video') {
+          syncOneVideo(clip.assetId, clip.trimStart, clip.muted, clip.volume);
         }
       };
 
@@ -460,17 +515,21 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     setCurrentTime(clamp(target, 0, Math.max(0, layoutRef.current.totalDuration)));
   };
 
-  const handleUploadCollageImages = async (
+  const handleUploadCollageMedia = async (
     files: FileList | File[]
-  ): Promise<Array<{ assetId: string; name: string }>> => {
+  ): Promise<Array<{ assetId: string; name: string; mediaType: 'image' | 'video' }>> => {
     const arr = Array.from(files);
-    const results: Array<{ assetId: string; name: string }> = [];
+    const results: Array<{ assetId: string; name: string; mediaType: 'image' | 'video' }> = [];
     const newThumbs: Record<string, string> = {};
     for (const file of arr) {
       try {
         const { asset, thumbDataUrl } = await ingestImageAssetOnly(project.id, file);
-        results.push({ assetId: asset.id, name: asset.name.replace(/\.[^.]+$/, '') });
-        newThumbs[asset.id] = thumbDataUrl;
+        results.push({
+          assetId: asset.id,
+          name: asset.name.replace(/\.[^.]+$/, ''),
+          mediaType: asset.type === 'video' ? 'video' : 'image',
+        });
+        if (thumbDataUrl) newThumbs[asset.id] = thumbDataUrl;
       } catch (err) {
         onNotify(err instanceof Error ? err.message : `無法讀取 ${file.name}`);
       }
@@ -479,6 +538,57 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
       setThumbUrls((prev) => ({ ...prev, ...newThumbs }));
     }
     return results;
+  };
+
+  const handleSplitAtPlayhead = () => {
+    setIsPlaying(false);
+    const curT = currentTimeRef.current;
+    const slot = layoutRef.current.slots.find(
+      (s) => curT >= s.start + 0.4 && curT <= s.end - 0.4
+    );
+    if (!slot) {
+      onNotify('請將播放頭移至片段中間位置（距離兩端至少 0.4 秒）再剪開');
+      return;
+    }
+
+    const offset = Number((curT - slot.start).toFixed(2));
+    const firstDur = offset;
+    const secondDur = Number((slot.duration - offset).toFixed(2));
+
+    setProject((prev) => {
+      const idx = prev.clips.findIndex((c) => c.id === slot.clip.id);
+      if (idx < 0) return prev;
+      const orig = prev.clips[idx];
+
+      const firstPart: ClipItem = {
+        ...structuredClone(orig),
+        duration: firstDur,
+        trimEnd: orig.type === 'video' ? Number((orig.trimStart + firstDur).toFixed(2)) : firstDur,
+        transitionOut: 'none',
+      };
+
+      const secondStart =
+        orig.type === 'video' ? Number((orig.trimStart + firstDur).toFixed(2)) : 0;
+      const secondPart: ClipItem = {
+        ...structuredClone(orig),
+        id: generateId('clip'),
+        name: `${orig.name} (2)`,
+        duration: secondDur,
+        trimStart: secondStart,
+        trimEnd: orig.type === 'video' ? orig.trimEnd : secondDur,
+        collageCells: orig.collageCells?.map((cell) =>
+          cell && cell.mediaType === 'video'
+            ? { ...cell, trimStart: Number(((cell.trimStart ?? 0) + firstDur).toFixed(2)) }
+            : cell
+        ),
+      };
+
+      const next = [...prev.clips];
+      next.splice(idx, 1, firstPart, secondPart);
+      setSelection({ kind: 'clip', clipId: secondPart.id });
+      return { ...prev, clips: next };
+    });
+    onNotify('已在播放頭位置將片段一分為二');
   };
 
   const handleApplyBackgroundToAll = (preset: BackgroundPreset) => {
@@ -797,7 +907,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onMoveClip={handleMoveClip}
           onDeleteClip={handleDeleteClip}
           onPreviewClipProgress={handlePreviewClipProgress}
-          onUploadCollageImages={handleUploadCollageImages}
+          onUploadCollageMedia={handleUploadCollageMedia}
           onApplyBackgroundToAll={handleApplyBackgroundToAll}
           onApplyTransitionToAll={handleApplyTransitionToAll}
           onUpdateAudio={(updater) =>
@@ -830,6 +940,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         onReorderClips={handleReorderClips}
         onResizeClip={handleResizeClip}
         onQuickAddMedia={() => quickUploadInputRef.current?.click()}
+        onSplitAtPlayhead={handleSplitAtPlayhead}
       />
 
       {showExport && (
