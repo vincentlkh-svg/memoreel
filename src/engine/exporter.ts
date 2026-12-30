@@ -353,15 +353,22 @@ export async function exportProjectToMp4(
         );
         const seeked = new Set<string>();
 
-        const seekOne = async (assetId: string, trimStart: number) => {
+        const seekOne = async (assetId: string, trimStart: number, trimEnd?: number) => {
           if (seeked.has(assetId)) return;
           const item = loaded.get(assetId);
           if (!item || item.kind !== 'video') return;
           seeked.add(assetId);
           const video = item.drawable as HTMLVideoElement;
           const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          const usable = dur > trimStart + 0.1 ? dur - trimStart : 0;
-          const target = usable > 0 ? trimStart + (localTime % usable) : trimStart + localTime;
+          const effEnd =
+            trimEnd !== undefined && trimEnd > trimStart + 0.1
+              ? dur > 0
+                ? Math.min(dur, trimEnd)
+                : trimEnd
+              : dur;
+          const usable = effEnd > trimStart + 0.1 ? effEnd - trimStart : 0;
+          const target =
+            usable > 0 ? trimStart + (localTime % usable) : trimStart + localTime;
           await seekVideoExact(video, target);
         };
 
@@ -369,18 +376,27 @@ export async function exportProjectToMp4(
           for (let i = 0; i < clipItem.collageCells.length; i++) {
             const cell = clipItem.collageCells[i];
             if (!cell?.assetId) continue;
-            const trimStart =
-              i === 0 && clipItem.type === 'video' && cell.assetId === clipItem.assetId
-                ? clipItem.trimStart
-                : cell.trimStart ?? 0;
-            await seekOne(cell.assetId, trimStart);
+            const isPrimaryCell =
+              i === 0 && clipItem.type === 'video' && cell.assetId === clipItem.assetId;
+            const tStart =
+              cell.trimStart !== undefined
+                ? cell.trimStart
+                : isPrimaryCell
+                  ? clipItem.trimStart
+                  : 0;
+            const tEnd =
+              cell.trimEnd !== undefined
+                ? cell.trimEnd
+                : isPrimaryCell
+                  ? clipItem.trimEnd
+                  : cell.sourceDuration;
+            await seekOne(cell.assetId, tStart, tEnd);
           }
-          // Fallback for cell 0 if collageCells[0] was null
           if (!clipItem.collageCells[0] && clipItem.type === 'video') {
-            await seekOne(clipItem.assetId, clipItem.trimStart);
+            await seekOne(clipItem.assetId, clipItem.trimStart, clipItem.trimEnd);
           }
         } else if (clipItem.type === 'video') {
-          await seekOne(clipItem.assetId, clipItem.trimStart);
+          await seekOne(clipItem.assetId, clipItem.trimStart, clipItem.trimEnd);
         }
       };
 

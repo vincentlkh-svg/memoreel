@@ -11,6 +11,7 @@ import type {
   BackgroundPreset,
   BuiltinTrackId,
   ClipItem,
+  CollageCell,
   ColorFilter,
   ProjectData,
   SelectionTarget,
@@ -224,6 +225,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         const syncOneVideo = (
           assetId: string,
           trimStart: number,
+          trimEnd: number | undefined,
           muted: boolean,
           volume: number
         ) => {
@@ -233,9 +235,17 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           synced.add(assetId);
           const video = loaded.video;
           const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
-          const usable = dur > trimStart + 0.1 ? dur - trimStart : 0;
+          const effEnd =
+            trimEnd !== undefined && trimEnd > trimStart + 0.1
+              ? dur > 0
+                ? Math.min(dur, trimEnd)
+                : trimEnd
+              : dur;
+          const usable = effEnd > trimStart + 0.1 ? effEnd - trimStart : 0;
           const targetSec =
-            usable > 0 ? trimStart + (slotInfo.localTime % usable) : trimStart + slotInfo.localTime;
+            usable > 0
+              ? trimStart + (slotInfo.localTime % usable)
+              : trimStart + slotInfo.localTime;
           video.muted = previewMutedRef.current || muted;
           video.volume = clamp(volume, 0, 1);
 
@@ -289,18 +299,31 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
             if (!cell?.assetId) continue;
             const isPrimaryCell =
               i === 0 && cell.assetId === clip.assetId && clip.type === 'video';
+            const tStart =
+              cell.trimStart !== undefined
+                ? cell.trimStart
+                : isPrimaryCell
+                  ? clip.trimStart
+                  : 0;
+            const tEnd =
+              cell.trimEnd !== undefined
+                ? cell.trimEnd
+                : isPrimaryCell
+                  ? clip.trimEnd
+                  : cell.sourceDuration;
             syncOneVideo(
               cell.assetId,
-              isPrimaryCell ? clip.trimStart : cell.trimStart ?? 0,
+              tStart,
+              tEnd,
               isPrimaryCell ? clip.muted : cell.muted !== false,
               isPrimaryCell ? clip.volume : cell.volume ?? 0.8
             );
           }
           if (!clip.collageCells[0] && clip.type === 'video') {
-            syncOneVideo(clip.assetId, clip.trimStart, clip.muted, clip.volume);
+            syncOneVideo(clip.assetId, clip.trimStart, clip.trimEnd, clip.muted, clip.volume);
           }
         } else if (clip.type === 'video') {
-          syncOneVideo(clip.assetId, clip.trimStart, clip.muted, clip.volume);
+          syncOneVideo(clip.assetId, clip.trimStart, clip.trimEnd, clip.muted, clip.volume);
         }
       };
 
@@ -517,9 +540,16 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
 
   const handleUploadCollageMedia = async (
     files: FileList | File[]
-  ): Promise<Array<{ assetId: string; name: string; mediaType: 'image' | 'video' }>> => {
+  ): Promise<
+    Array<{ assetId: string; name: string; mediaType: 'image' | 'video'; duration?: number }>
+  > => {
     const arr = Array.from(files);
-    const results: Array<{ assetId: string; name: string; mediaType: 'image' | 'video' }> = [];
+    const results: Array<{
+      assetId: string;
+      name: string;
+      mediaType: 'image' | 'video';
+      duration?: number;
+    }> = [];
     const newThumbs: Record<string, string> = {};
     for (const file of arr) {
       try {
@@ -528,6 +558,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           assetId: asset.id,
           name: asset.name.replace(/\.[^.]+$/, ''),
           mediaType: asset.type === 'video' ? 'video' : 'image',
+          duration: asset.duration,
         });
         if (thumbDataUrl) newThumbs[asset.id] = thumbDataUrl;
       } catch (err) {
@@ -560,11 +591,48 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
       if (idx < 0) return prev;
       const orig = prev.clips[idx];
 
+      const splitCellForFirst = (cell: CollageCell | null, cellIdx: number): CollageCell | null => {
+        if (!cell) return null;
+        const isVid =
+          cell.mediaType === 'video' ||
+          (cellIdx === 0 && cell.assetId === orig.assetId && orig.type === 'video');
+        if (!isVid) return cell;
+        const cStart = cell.trimStart ?? (cellIdx === 0 ? orig.trimStart : 0);
+        const cEnd = cell.trimEnd ?? cell.sourceDuration ?? (cellIdx === 0 ? orig.trimEnd : undefined);
+        const nextEnd = cEnd !== undefined ? Math.min(cEnd, Number((cStart + firstDur).toFixed(2))) : Number((cStart + firstDur).toFixed(2));
+        return {
+          ...cell,
+          trimStart: cStart,
+          trimEnd: Math.max(cStart + 0.2, nextEnd),
+        };
+      };
+
+      const splitCellForSecond = (cell: CollageCell | null, cellIdx: number): CollageCell | null => {
+        if (!cell) return null;
+        const isVid =
+          cell.mediaType === 'video' ||
+          (cellIdx === 0 && cell.assetId === orig.assetId && orig.type === 'video');
+        if (!isVid) return cell;
+        const cStart = cell.trimStart ?? (cellIdx === 0 ? orig.trimStart : 0);
+        const cEnd = cell.trimEnd ?? cell.sourceDuration ?? (cellIdx === 0 ? orig.trimEnd : undefined);
+        if (cEnd !== undefined && cEnd > cStart + 0.2) {
+          const usable = cEnd - cStart;
+          const nextStart = Number((cStart + (firstDur % usable)).toFixed(2));
+          return {
+            ...cell,
+            trimStart: Math.min(nextStart, Number((cEnd - 0.2).toFixed(2))),
+            trimEnd: cEnd,
+          };
+        }
+        return { ...cell, trimStart: Number((cStart + firstDur).toFixed(2)) };
+      };
+
       const firstPart: ClipItem = {
         ...structuredClone(orig),
         duration: firstDur,
         trimEnd: orig.type === 'video' ? Number((orig.trimStart + firstDur).toFixed(2)) : firstDur,
         transitionOut: 'none',
+        collageCells: orig.collageCells?.map((cell, i) => splitCellForFirst(cell, i)),
       };
 
       const secondStart =
@@ -576,11 +644,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         duration: secondDur,
         trimStart: secondStart,
         trimEnd: orig.type === 'video' ? orig.trimEnd : secondDur,
-        collageCells: orig.collageCells?.map((cell) =>
-          cell && cell.mediaType === 'video'
-            ? { ...cell, trimStart: Number(((cell.trimStart ?? 0) + firstDur).toFixed(2)) }
-            : cell
-        ),
+        collageCells: orig.collageCells?.map((cell, i) => splitCellForSecond(cell, i)),
       };
 
       const next = [...prev.clips];

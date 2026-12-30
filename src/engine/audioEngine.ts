@@ -285,6 +285,7 @@ export async function renderMixedAudioOffline(
     slotEnd: number,
     slotDuration: number,
     trimStart: number,
+    trimEnd: number | undefined,
     volume: number
   ) => {
     try {
@@ -292,18 +293,29 @@ export async function renderMixedAudioOffline(
       if (!asset || asset.type !== 'video') return;
       const arr = await asset.blob.arrayBuffer();
       const decoded = await offline.decodeAudioData(arr.slice(0));
-      const src = offline.createBufferSource();
-      src.buffer = decoded;
-      const g = offline.createGain();
-      g.gain.setValueAtTime(0.0001, slotStart);
-      g.gain.linearRampToValueAtTime(volume, Math.min(slotEnd, slotStart + 0.08));
-      g.gain.setValueAtTime(volume, Math.max(slotStart, slotEnd - 0.08));
-      g.gain.linearRampToValueAtTime(0.0001, slotEnd);
-      src.connect(g);
-      g.connect(offline.destination);
       const offset = Math.max(0, Math.min(trimStart, decoded.duration - 0.05));
-      const dur = Math.min(slotDuration, Math.max(0.05, decoded.duration - offset));
-      src.start(slotStart, offset, dur);
+      const endPoint =
+        trimEnd !== undefined && trimEnd > offset + 0.05
+          ? Math.min(decoded.duration, trimEnd)
+          : decoded.duration;
+      const segDur = Math.max(0.05, endPoint - offset);
+
+      let cursor = slotStart;
+      while (cursor < slotEnd - 0.01) {
+        const playLen = Math.min(segDur, slotEnd - cursor);
+        const src = offline.createBufferSource();
+        src.buffer = decoded;
+        const g = offline.createGain();
+        g.gain.setValueAtTime(0.0001, cursor);
+        g.gain.linearRampToValueAtTime(volume, Math.min(cursor + playLen, cursor + 0.06));
+        g.gain.setValueAtTime(volume, Math.max(cursor, cursor + playLen - 0.06));
+        g.gain.linearRampToValueAtTime(0.0001, cursor + playLen);
+        src.connect(g);
+        g.connect(offline.destination);
+        src.start(cursor, offset, playLen);
+        cursor += playLen;
+        if (slotDuration <= segDur + 0.02) break;
+      }
     } catch {
       // Video has no audio track or unsupported codec — skip cleanly
     }
@@ -311,18 +323,29 @@ export async function renderMixedAudioOffline(
 
   for (const slot of layout.slots) {
     const scheduled = new Set<string>();
+    const isCollage = Boolean(slot.clip.collageLayout && slot.clip.collageLayout !== 'single');
     if (slot.clip.type === 'video' && !slot.clip.muted && slot.clip.volume > 0.01) {
+      const cell0 = isCollage ? slot.clip.collageCells?.[0] : undefined;
+      const tStart =
+        cell0 && cell0.assetId === slot.clip.assetId && cell0.trimStart !== undefined
+          ? cell0.trimStart
+          : slot.clip.trimStart;
+      const tEnd =
+        cell0 && cell0.assetId === slot.clip.assetId && cell0.trimEnd !== undefined
+          ? cell0.trimEnd
+          : slot.clip.trimEnd;
       scheduled.add(slot.clip.assetId);
       await scheduleVideoAudio(
         slot.clip.assetId,
         slot.start,
         slot.end,
         slot.duration,
-        slot.clip.trimStart,
+        tStart,
+        tEnd,
         slot.clip.volume
       );
     }
-    if (slot.clip.collageLayout && slot.clip.collageLayout !== 'single' && slot.clip.collageCells) {
+    if (isCollage && slot.clip.collageCells) {
       for (const cell of slot.clip.collageCells) {
         if (
           cell?.assetId &&
@@ -338,6 +361,7 @@ export async function renderMixedAudioOffline(
             slot.end,
             slot.duration,
             cell.trimStart ?? 0,
+            cell.trimEnd ?? cell.sourceDuration,
             cell.volume ?? 0.8
           );
         }

@@ -38,7 +38,9 @@ export interface CollageCell {
   kenBurnsCustom?: KenBurnsCustomConfig;
   fitMode?: 'cover' | 'blur' | 'frame' | 'contain';
   backgroundPreset?: BackgroundPreset;
+  sourceDuration?: number;
   trimStart?: number;
+  trimEnd?: number;
   muted?: boolean;
   volume?: number;
 }

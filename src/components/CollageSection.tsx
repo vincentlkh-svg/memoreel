@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Clock,
   Columns2,
   Columns3,
   Film,
@@ -10,8 +11,10 @@ import {
   LayoutPanelLeft,
   Move,
   Plus,
+  RotateCcw,
   Rows2,
   Rows3,
+  Scissors,
   SlidersHorizontal,
   Square,
   Trash2,
@@ -21,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { BackgroundPreset, ClipItem, CollageCell, CollageLayout } from '../types';
 import { BACKGROUND_PRESETS, DEFAULT_KEN_BURNS_CUSTOM, getCollageCellCount } from '../types';
+import { getAsset } from '../db/storage';
 import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
 import { KenBurnsEditor, KEN_BURNS_OPTIONS } from './KenBurnsEditor';
@@ -29,6 +33,7 @@ export interface UploadedCollageMedia {
   assetId: string;
   name: string;
   mediaType: 'image' | 'video';
+  duration?: number;
 }
 
 interface CollageSectionProps {
@@ -76,6 +81,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const cellCount = getCollageCellCount(layout);
   const [activeCellIdx, setActiveCellIdx] = useState(0);
   const [showPicker, setShowPicker] = useState(false);
+  const [resolvedDurations, setResolvedDurations] = useState<Record<string, number>>({});
 
   const [openCellPhotoBg, setOpenCellPhotoBg] = useState(true);
   const [openCellKb, setOpenCellKb] = useState(false);
@@ -93,7 +99,12 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     const map = new Map<string, UploadedCollageMedia>();
     for (const c of allClips) {
       if (c.assetId && !map.has(c.assetId)) {
-        map.set(c.assetId, { assetId: c.assetId, name: c.name, mediaType: c.type });
+        map.set(c.assetId, {
+          assetId: c.assetId,
+          name: c.name,
+          mediaType: c.type,
+          duration: c.type === 'video' ? (c.sourceDuration ?? c.duration) : undefined,
+        });
       }
       if (c.collageCells) {
         for (const cell of c.collageCells) {
@@ -102,7 +113,13 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
               assetId: cell.assetId,
               name: cell.name ?? '拼貼素材',
               mediaType: cell.mediaType ?? 'image',
+              duration: cell.mediaType === 'video' ? cell.sourceDuration : undefined,
             });
+          } else if (cell?.assetId && cell.sourceDuration) {
+            const existing = map.get(cell.assetId);
+            if (existing && !existing.duration) {
+              existing.duration = cell.sourceDuration;
+            }
           }
         }
       }
@@ -115,6 +132,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
     return Array.from({ length: targetCount }, (_, i) => {
       if (existing[i]) return existing[i];
       if (i === 0) {
+        const vidDur = c.type === 'video' ? (c.sourceDuration ?? c.duration) : undefined;
         return {
           assetId: c.assetId,
           mediaType: c.type,
@@ -123,7 +141,9 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: 'cover',
           backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+          sourceDuration: vidDur,
           trimStart: c.trimStart,
+          trimEnd: c.type === 'video' ? c.trimEnd : undefined,
           muted: c.muted,
           volume: c.volume,
         };
@@ -187,7 +207,9 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             kenBurnsCustom: { ...DEFAULT_KEN_BURNS_CUSTOM },
             fitMode: 'cover',
             backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+            sourceDuration: candidate.mediaType === 'video' ? candidate.duration : undefined,
             trimStart: 0,
+            trimEnd: candidate.mediaType === 'video' ? candidate.duration : undefined,
             muted: true,
             volume: 0.8,
           };
@@ -216,7 +238,9 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
           kenBurnsCustom: cells[slot]?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
           fitMode: cells[slot]?.fitMode ?? 'cover',
           backgroundPreset: cells[slot]?.backgroundPreset ?? c.backgroundPreset ?? 'warm-paper',
+          sourceDuration: item.mediaType === 'video' ? item.duration : undefined,
           trimStart: 0,
+          trimEnd: item.mediaType === 'video' ? item.duration : undefined,
           muted: slot === 0 && item.mediaType === 'video' ? false : true,
           volume: 0.8,
         };
@@ -231,6 +255,135 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const activeCellIsVideo =
     activeCell?.mediaType === 'video' ||
     (activeCellIdx === 0 && activeCell?.assetId === clip.assetId && clip.type === 'video');
+  const isPrimaryVideoCell =
+    Boolean(activeCell) &&
+    activeCellIdx === 0 &&
+    activeCell?.assetId === clip.assetId &&
+    clip.type === 'video';
+
+  // Lazily resolve missing original video duration from IndexedDB for legacy saved cells
+  useEffect(() => {
+    if (!activeCell || !activeCellIsVideo) return;
+    const aid = activeCell.assetId;
+    if (activeCell.sourceDuration && activeCell.sourceDuration > 0) return;
+    if (isPrimaryVideoCell && (clip.sourceDuration ?? 0) > 0) return;
+    if (resolvedDurations[aid]) return;
+
+    let cancelled = false;
+    void getAsset(aid).then((rec) => {
+      if (cancelled || !rec?.duration || rec.duration <= 0) return;
+      setResolvedDurations((prev) => ({ ...prev, [aid]: rec.duration! }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeCell, activeCellIsVideo, isPrimaryVideoCell, clip.sourceDuration, resolvedDurations]);
+
+  const activeCellSrcDur =
+    activeCell && activeCellIsVideo
+      ? Math.max(
+          0.5,
+          activeCell.sourceDuration ??
+            (isPrimaryVideoCell ? clip.sourceDuration ?? clip.duration : undefined) ??
+            resolvedDurations[activeCell.assetId] ??
+            projectMediaAssets.find((a) => a.assetId === activeCell.assetId)?.duration ??
+            Math.max(clip.duration, 5)
+        )
+      : 0;
+
+  const activeCellTrimStart =
+    activeCell && activeCellIsVideo
+      ? Math.min(
+          Math.max(0, activeCell.trimStart ?? (isPrimaryVideoCell ? clip.trimStart : 0)),
+          Math.max(0, activeCellSrcDur - 0.5)
+        )
+      : 0;
+
+  const activeCellTrimEnd =
+    activeCell && activeCellIsVideo
+      ? Math.min(
+          activeCellSrcDur,
+          Math.max(
+            activeCellTrimStart + 0.5,
+            activeCell.trimEnd ?? (isPrimaryVideoCell ? clip.trimEnd : activeCellSrcDur)
+          )
+        )
+      : 0;
+
+  const activeCellTrimmedDur =
+    activeCell && activeCellIsVideo
+      ? Math.max(0.5, Number((activeCellTrimEnd - activeCellTrimStart).toFixed(2)))
+      : 0;
+
+  const isCellTrimmed =
+    activeCellIsVideo &&
+    (activeCellTrimStart > 0.05 || activeCellTrimEnd < activeCellSrcDur - 0.05);
+
+  const updateActiveCellTrim = (nextStart: number, nextEnd: number) => {
+    const cleanStart = Number(Math.max(0, Math.min(nextStart, activeCellSrcDur - 0.5)).toFixed(2));
+    const cleanEnd = Number(
+      Math.min(activeCellSrcDur, Math.max(cleanStart + 0.5, nextEnd)).toFixed(2)
+    );
+    onUpdateClip((c) => {
+      const nextCells = ensureCellsArray(c, cellCount);
+      const cur = nextCells[activeCellIdx];
+      if (!cur) return c;
+      nextCells[activeCellIdx] = {
+        ...cur,
+        sourceDuration: activeCellSrcDur,
+        trimStart: cleanStart,
+        trimEnd: cleanEnd,
+      };
+      if (isPrimaryVideoCell) {
+        return {
+          ...c,
+          trimStart: cleanStart,
+          trimEnd: cleanEnd,
+          collageCells: nextCells,
+        };
+      }
+      return { ...c, collageCells: nextCells };
+    });
+  };
+
+  const handleMatchClipDurationToCell = () => {
+    if (!activeCellIsVideo) return;
+    const targetDur = Math.max(0.5, Math.min(600, Number(activeCellTrimmedDur.toFixed(1))));
+    onUpdateClip((c) => ({
+      ...c,
+      duration: targetDur,
+      trimEnd: c.type === 'image' ? targetDur : c.trimEnd,
+    }));
+  };
+
+  const activeCellMuted = isPrimaryVideoCell ? clip.muted : activeCell?.muted !== false;
+  const activeCellVolume = isPrimaryVideoCell ? clip.volume : activeCell?.volume ?? 0.8;
+
+  const handleToggleCellMute = () => {
+    onUpdateClip((c) => {
+      const nextMuted = !activeCellMuted;
+      const nextCells = ensureCellsArray(c, cellCount);
+      if (nextCells[activeCellIdx]) {
+        nextCells[activeCellIdx] = { ...nextCells[activeCellIdx]!, muted: nextMuted };
+      }
+      return isPrimaryVideoCell
+        ? { ...c, muted: nextMuted, collageCells: nextCells }
+        : { ...c, collageCells: nextCells };
+    });
+  };
+
+  const handleChangeCellVolume = (nextVol: number) => {
+    onUpdateClip((c) => {
+      const nextCells = ensureCellsArray(c, cellCount);
+      if (nextCells[activeCellIdx]) {
+        nextCells[activeCellIdx] = { ...nextCells[activeCellIdx]!, volume: nextVol };
+      }
+      return isPrimaryVideoCell
+        ? { ...c, volume: nextVol, collageCells: nextCells }
+        : { ...c, collageCells: nextCells };
+    });
+  };
+
   const activeCellFit =
     activeCell?.fitMode === 'contain' ? 'frame' : activeCell?.fitMode ?? 'cover';
   const activeCellBg: BackgroundPreset =
@@ -238,11 +391,15 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
   const cellFitSummary = !activeCell
     ? '未放素材'
-    : activeCellFit === 'cover'
-      ? '填滿格子'
-      : activeCellFit === 'blur'
-        ? '原圖模糊'
-        : `預設背景 · ${getBgLabel(activeCellBg)}`;
+    : activeCellIsVideo
+      ? `${isCellTrimmed ? `${activeCellTrimStart.toFixed(1)}–${activeCellTrimEnd.toFixed(1)}s` : `${activeCellTrimmedDur.toFixed(1)}s`} · ${
+          activeCellFit === 'cover' ? '填滿' : activeCellFit === 'blur' ? '模糊' : getBgLabel(activeCellBg)
+        }`
+      : activeCellFit === 'cover'
+        ? '填滿格子'
+        : activeCellFit === 'blur'
+          ? '原圖模糊'
+          : `預設背景 · ${getBgLabel(activeCellBg)}`;
 
   const gridColsClass =
     layout === 'split-h' || layout === 'split-3h'
@@ -357,11 +514,11 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             })}
           </div>
 
-          {/* Sub-Accordion 1: Active Cell Media, Audio (if video) & Background */}
+          {/* Sub-Accordion 1: Active Cell Media, Video Trim & Audio, & Background */}
           <AccordionSection
             id="acc-collage-cell-bg"
             variant="sub"
-            title={`第 ${activeCellIdx + 1} 格・素材與背景`}
+            title={`第 ${activeCellIdx + 1} 格・素材${activeCellIsVideo ? '、裁剪' : ''}與背景`}
             icon={activeCellIsVideo ? <Film size={13} /> : <ImageIcon size={13} />}
             summary={cellFitSummary}
             isOpen={openCellPhotoBg}
@@ -411,20 +568,33 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                     title={`${a.name}${a.mediaType === 'video' ? ' (影片)' : ''}`}
                     style={{ position: 'relative' }}
                     onClick={() => {
-                      updateCell(activeCellIdx, (prev) => ({
-                        assetId: a.assetId,
-                        mediaType: a.mediaType,
-                        name: a.name,
-                        kenBurns:
-                          prev?.kenBurns ?? (a.mediaType === 'video' ? 'none' : 'auto'),
-                        kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
-                        fitMode: prev?.fitMode ?? 'cover',
-                        backgroundPreset:
-                          prev?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper',
-                        trimStart: prev?.trimStart ?? 0,
-                        muted: prev?.muted ?? true,
-                        volume: prev?.volume ?? 0.8,
-                      }));
+                      updateCell(activeCellIdx, (prev) => {
+                        const sameAsset = prev?.assetId === a.assetId;
+                        return {
+                          assetId: a.assetId,
+                          mediaType: a.mediaType,
+                          name: a.name,
+                          kenBurns:
+                            prev?.kenBurns ?? (a.mediaType === 'video' ? 'none' : 'auto'),
+                          kenBurnsCustom: prev?.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
+                          fitMode: prev?.fitMode ?? 'cover',
+                          backgroundPreset:
+                            prev?.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper',
+                          sourceDuration:
+                            a.mediaType === 'video'
+                              ? (a.duration ?? (sameAsset ? prev?.sourceDuration : undefined))
+                              : undefined,
+                          trimStart: sameAsset ? (prev?.trimStart ?? 0) : 0,
+                          trimEnd:
+                            a.mediaType === 'video'
+                              ? sameAsset
+                                ? (prev?.trimEnd ?? a.duration)
+                                : a.duration
+                              : undefined,
+                          muted: prev?.muted ?? true,
+                          volume: prev?.volume ?? 0.8,
+                        };
+                      });
                       setShowPicker(false);
                     }}
                   >
@@ -456,53 +626,157 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
             {activeCell ? (
               <>
-                {activeCellIsVideo && !(activeCellIdx === 0 && activeCell.assetId === clip.assetId && clip.type === 'video') && (
+                {activeCellIsVideo && (
                   <div
+                    id="panel-cell-video-controls"
                     style={{
-                      padding: '6px 8px',
-                      borderRadius: 8,
+                      padding: '8px 10px',
+                      borderRadius: 10,
                       background: 'var(--bg-app)',
-                      marginBottom: 8,
+                      border: '1px solid var(--border-subtle)',
+                      marginBottom: 10,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
                     }}
                   >
-                    <div className="toggle-row" style={{ padding: 0 }}>
-                      <span style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        {activeCell.muted !== false ? <VolumeX size={13} /> : <Volume2 size={13} />}
-                        此格影片原聲
-                      </span>
-                      <button
-                        type="button"
-                        className={`switch ${activeCell.muted === false ? 'on' : ''}`}
-                        onClick={() =>
-                          updateCell(activeCellIdx, (prev) =>
-                            prev ? { ...prev, muted: prev.muted === false ? true : false } : prev
-                          )
-                        }
+                    {/* Video Trim In / Out */}
+                    <div>
+                      <div className="field-label" style={{ marginBottom: 4 }}>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          <Scissors size={12} style={{ color: 'var(--accent)' }} />
+                          此格影片裁剪
+                        </span>
+                        <span className="field-value tabular" style={{ fontSize: 11 }}>
+                          已選 {activeCellTrimmedDur.toFixed(1)}s / 原片 {activeCellSrcDur.toFixed(1)}s
+                        </span>
+                      </div>
+
+                      <div className="field-label" style={{ marginBottom: 2 }}>
+                        <span style={{ fontSize: 11, fontWeight: 500 }}>裁剪起點（Trim In）</span>
+                        <span className="field-value tabular">{activeCellTrimStart.toFixed(1)}s</span>
+                      </div>
+                      <input
+                        id="slider-cell-trim-start"
+                        type="range"
+                        className="range-slider"
+                        min={0}
+                        max={Math.max(0, Number((activeCellTrimEnd - 0.5).toFixed(2)))}
+                        step={0.1}
+                        value={activeCellTrimStart}
+                        onChange={(e) => {
+                          const nextStart = Number(e.target.value);
+                          updateActiveCellTrim(nextStart, activeCellTrimEnd);
+                          onPreviewProgress(0.005);
+                        }}
                       />
-                    </div>
-                    {activeCell.muted === false && (
-                      <div style={{ marginTop: 6 }}>
-                        <div className="field-label" style={{ marginBottom: 2 }}>
-                          <span style={{ fontSize: 11, fontWeight: 500 }}>原聲音量</span>
-                          <span className="field-value tabular">
-                            {Math.round((activeCell.volume ?? 0.8) * 100)}%
-                          </span>
+
+                      <div className="field-label" style={{ marginTop: 6, marginBottom: 2 }}>
+                        <span style={{ fontSize: 11, fontWeight: 500 }}>裁剪終點（Trim Out）</span>
+                        <span className="field-value tabular">{activeCellTrimEnd.toFixed(1)}s</span>
+                      </div>
+                      <input
+                        id="slider-cell-trim-end"
+                        type="range"
+                        className="range-slider"
+                        min={Math.min(
+                          activeCellSrcDur,
+                          Number((activeCellTrimStart + 0.5).toFixed(2))
+                        )}
+                        max={activeCellSrcDur}
+                        step={0.1}
+                        value={activeCellTrimEnd}
+                        onChange={(e) => {
+                          const nextEnd = Number(e.target.value);
+                          updateActiveCellTrim(activeCellTrimStart, nextEnd);
+                          const span = Math.max(0.1, nextEnd - activeCellTrimStart - 0.06);
+                          const prog = Math.min(0.89, Math.max(0.01, span / Math.max(0.5, clip.duration)));
+                          onPreviewProgress(prog);
+                        }}
+                      />
+
+                      <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 7 }}>
+                        <button
+                          id="btn-cell-match-duration"
+                          type="button"
+                          className="chip-btn"
+                          onClick={handleMatchClipDurationToCell}
+                          title="將整個拼貼片段的播放總長度設為此格裁剪後的長度"
+                        >
+                          <Clock size={11} />
+                          套用為本片段總長（{activeCellTrimmedDur.toFixed(1)}s）
+                        </button>
+                        {isCellTrimmed && (
+                          <button
+                            id="btn-cell-reset-trim"
+                            type="button"
+                            className="chip-btn"
+                            onClick={() => updateActiveCellTrim(0, activeCellSrcDur)}
+                            title="恢復原片完整長度"
+                          >
+                            <RotateCcw size={11} />
+                            重設裁剪
+                          </button>
+                        )}
+                      </div>
+
+                      {clip.duration > activeCellTrimmedDur + 0.15 && (
+                        <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.4 }}>
+                          裁剪長度短於本片段總長（{clip.duration.toFixed(1)}s），播放與匯出時會於所選區間內無縫循環。
                         </div>
-                        <input
-                          type="range"
-                          className="range-slider"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={activeCell.volume ?? 0.8}
-                          onChange={(e) =>
-                            updateCell(activeCellIdx, (prev) =>
-                              prev ? { ...prev, volume: Number(e.target.value) } : prev
-                            )
-                          }
+                      )}
+                    </div>
+
+                    {/* Video Audio Controls */}
+                    <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 7 }}>
+                      <div className="toggle-row" style={{ padding: 0 }}>
+                        <span
+                          style={{
+                            fontSize: 12,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          {activeCellMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+                          此格影片原聲
+                        </span>
+                        <button
+                          id="toggle-cell-video-audio"
+                          type="button"
+                          className={`switch ${!activeCellMuted ? 'on' : ''}`}
+                          onClick={handleToggleCellMute}
                         />
                       </div>
-                    )}
+                      {!activeCellMuted && (
+                        <div style={{ marginTop: 6 }}>
+                          <div className="field-label" style={{ marginBottom: 2 }}>
+                            <span style={{ fontSize: 11, fontWeight: 500 }}>原聲音量</span>
+                            <span className="field-value tabular">
+                              {Math.round(activeCellVolume * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            id="slider-cell-video-volume"
+                            type="range"
+                            className="range-slider"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={activeCellVolume}
+                            onChange={(e) => handleChangeCellVolume(Number(e.target.value))}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 

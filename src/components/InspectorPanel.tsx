@@ -653,7 +653,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     type="range"
                     className="range-slider"
                     min={0.5}
-                    max={15}
+                    max={Math.max(30, Math.ceil(clip.duration))}
                     step={0.1}
                     value={clip.duration}
                     onChange={(e) => {
@@ -677,11 +677,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     value={clip.trimStart}
                     onChange={(e) => {
                       const start = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        trimStart: start,
-                        duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
-                      }));
+                      onUpdateClip(clip.id, (c) => {
+                        const nextCells = c.collageCells?.map((cell, i) =>
+                          i === 0 && cell && cell.assetId === c.assetId
+                            ? { ...cell, trimStart: start }
+                            : cell
+                        );
+                        return {
+                          ...c,
+                          trimStart: start,
+                          duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
+                          collageCells: nextCells,
+                        };
+                      });
                     }}
                   />
 
@@ -698,11 +706,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     value={clip.trimEnd}
                     onChange={(e) => {
                       const end = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        trimEnd: end,
-                        duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
-                      }));
+                      onUpdateClip(clip.id, (c) => {
+                        const nextCells = c.collageCells?.map((cell, i) =>
+                          i === 0 && cell && cell.assetId === c.assetId
+                            ? { ...cell, trimEnd: end }
+                            : cell
+                        );
+                        return {
+                          ...c,
+                          trimEnd: end,
+                          duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
+                          collageCells: nextCells,
+                        };
+                      });
                     }}
                   />
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, marginBottom: 12 }}>
@@ -717,7 +733,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <button
                       type="button"
                       className={`switch ${!clip.muted ? 'on' : ''}`}
-                      onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, muted: !c.muted }))}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => {
+                          const nextMuted = !c.muted;
+                          const nextCells = c.collageCells?.map((cell, i) =>
+                            i === 0 && cell && cell.assetId === c.assetId
+                              ? { ...cell, muted: nextMuted }
+                              : cell
+                          );
+                          return { ...c, muted: nextMuted, collageCells: nextCells };
+                        })
+                      }
                     />
                   </div>
                   {!clip.muted && (
@@ -735,9 +761,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         max={1}
                         step={0.02}
                         value={clip.volume}
-                        onChange={(e) =>
-                          onUpdateClip(clip.id, (c) => ({ ...c, volume: Number(e.target.value) }))
-                        }
+                        onChange={(e) => {
+                          const vol = Number(e.target.value);
+                          onUpdateClip(clip.id, (c) => {
+                            const nextCells = c.collageCells?.map((cell, i) =>
+                              i === 0 && cell && cell.assetId === c.assetId
+                                ? { ...cell, volume: vol }
+                                : cell
+                            );
+                            return { ...c, volume: vol, collageCells: nextCells };
+                          });
+                        }}
                       />
                     </>
                   )}
