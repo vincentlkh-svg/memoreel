@@ -846,7 +846,8 @@ button:disabled {
   border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
-  background: #111318;
+  background: conic-gradient(#e2e8f0 90deg, #f8fafc 90deg 180deg, #e2e8f0 180deg 270deg, #f8fafc 270deg)
+    0 0 / 16px 16px;
 }
 
 .stage-canvas {
@@ -2081,6 +2082,13 @@ button:disabled {
 .acc-body-sub {
   padding: 8px 10px 10px;
   border-top: 1px solid var(--border-light);
+}
+
+.caption-tabs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  align-items: center;
 }
 
 /* ==================== RESPONSIVE ==================== */

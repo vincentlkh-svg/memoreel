@@ -8,12 +8,12 @@ import type {
 import {
   DEFAULT_KEN_BURNS_CUSTOM,
   FILTER_CSS_MAP,
-  FONT_FAMILY_MAP,
-  normalizeCaptionPosition,
+  getClipCaptions,
 } from '../types';
 import type { ActiveFrameState } from '../utils/timeline';
 import { clamp, formatDateShort } from '../utils/format';
 import { drawPresetBackground, isDarkBackground } from './backgrounds';
+import { drawCaptionItem } from './captionRenderer';
 
 export type DrawableMedia = HTMLImageElement | HTMLVideoElement | ImageBitmap | HTMLCanvasElement;
 
@@ -25,10 +25,6 @@ function getDrawableSize(src: DrawableMedia): { sw: number; sh: number } {
     return { sw: src.naturalWidth || src.width || 1280, sh: src.naturalHeight || src.height || 720 };
   }
   return { sw: src.width || 1280, sh: src.height || 720 };
-}
-
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
 }
 
 function easeInOutQuad(t: number): number {
@@ -48,34 +44,6 @@ function resolveKenBurns(kb: KenBurnsType, seedIndex: number): Exclude<KenBurnsT
     'pan-left',
   ];
   return cycle[seedIndex % cycle.length];
-}
-
-function wrapTextLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const paragraphs = text.split('\n');
-  const lines: string[] = [];
-
-  for (const para of paragraphs) {
-    if (!para) {
-      lines.push('');
-      continue;
-    }
-    let current = '';
-    for (const ch of Array.from(para)) {
-      const test = current + ch;
-      if (ctx.measureText(test).width > maxWidth && current.length > 0) {
-        lines.push(current);
-        current = ch;
-      } else {
-        current = test;
-      }
-    }
-    if (current) lines.push(current);
-  }
-  return lines;
 }
 
 function drawRoundedRect(
@@ -220,7 +188,6 @@ function computeCollageRects(
 ): CellRect[] {
   if (layout === 'grid-1-2') {
     if (isPortrait) {
-      // Portrait 9:16: 1 big photo on top, 2 side-by-side below
       const topH = (gridH - gap) * 0.54;
       const botH = gridH - gap - topH;
       const halfW = (gridW - gap) / 2;
@@ -230,7 +197,6 @@ function computeCollageRects(
         { x: x + halfW + gap, y: y + topH + gap, w: halfW, h: botH },
       ];
     } else {
-      // Landscape / Square: 1 big photo on left, 2 stacked on right
       const leftW = (gridW - gap) * 0.56;
       const rightW = gridW - gap - leftW;
       const halfH = (gridH - gap) / 2;
@@ -291,10 +257,11 @@ function drawCollageClip(
   const useBlurBg = clip.collageBgMode === 'blur';
   const preset = clip.backgroundPreset ?? 'warm-paper';
 
+  ctx.clearRect(0, 0, width, height);
   if (useBlurBg) {
     const primaryAssetId = clip.collageCells?.[0]?.assetId || clip.assetId;
     drawBlurredBackdrop(ctx, resolveDrawable(primaryAssetId), filterCss, width, height);
-  } else {
+  } else if (preset !== 'transparent') {
     drawPresetBackground(ctx, preset, width, height, localTime);
   }
 
@@ -331,20 +298,29 @@ function drawCollageClip(
             kenBurns: clip.kenBurns,
             kenBurnsCustom: clip.kenBurnsCustom,
             fitMode: 'cover' as const,
+            backgroundPreset: clip.backgroundPreset ?? 'warm-paper',
           }
         : null);
 
     const media = cellSpec?.assetId ? resolveDrawable(cellSpec.assetId) : null;
 
     if (media && cellSpec) {
-      ctx.save();
-      ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
-      ctx.shadowBlur = Math.round(20 * refUnit);
-      ctx.shadowOffsetY = Math.round(5 * refUnit);
-      ctx.fillStyle = darkBg ? '#1F242D' : '#FFFFFF';
-      drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
-      ctx.fill();
-      ctx.restore();
+      const cellFit = cellSpec.fitMode ?? 'cover';
+      const cellPreset = cellSpec.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper';
+      const isTransparentSubCell =
+        (cellFit === 'frame' || cellFit === 'contain') && cellPreset === 'transparent';
+
+      // Only draw opaque backing card if this sub-cell is NOT transparent pass-through
+      if (!isTransparentSubCell) {
+        ctx.save();
+        ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
+        ctx.shadowBlur = Math.round(20 * refUnit);
+        ctx.shadowOffsetY = Math.round(5 * refUnit);
+        ctx.fillStyle = darkBg ? '#1F242D' : '#FFFFFF';
+        drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
+        ctx.fill();
+        ctx.restore();
+      }
 
       ctx.save();
       drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
@@ -359,10 +335,7 @@ function drawCollageClip(
         false
       );
 
-      const cellFit = cellSpec.fitMode ?? 'cover';
-
       if (cellFit === 'blur') {
-        // Draw cell's own photo as soft blurred backdrop inside this sub-cell
         ctx.save();
         const cellCoverScale = Math.max(cellW / sw, cellH / sh);
         const cellBlurPx = Math.max(10, Math.round(Math.min(cellW, cellH) * 0.04));
@@ -372,7 +345,6 @@ function drawCollageClip(
         ctx.drawImage(media, cx + (cellW - bgW) / 2, cy + (cellH - bgH) / 2, bgW, bgH);
         ctx.restore();
 
-        // Crisp complete foreground photo inside sub-cell
         const containScale = Math.min(cellW / sw, cellH / sh);
         const fgW = sw * containScale;
         const fgH = sh * containScale;
@@ -395,40 +367,64 @@ function drawCollageClip(
         ctx.drawImage(media, dx, dy, drawW, drawH);
         ctx.restore();
       } else if (cellFit === 'frame' || cellFit === 'contain') {
-        // Draw per-cell chosen preset background (any of the 18 scenes/textures!) inside this sub-cell
-        const cellPreset = cellSpec.backgroundPreset ?? clip.backgroundPreset ?? 'warm-paper';
-        ctx.save();
-        ctx.translate(cx, cy);
-        drawPresetBackground(ctx, cellPreset, cellW, cellH, localTime);
-        ctx.restore();
+        if (isTransparentSubCell) {
+          // Transparent pass-through: show outer collage background directly around uncropped photo!
+          const containScale = Math.min(cellW / sw, cellH / sh);
+          const fgW = sw * containScale;
+          const fgH = sh * containScale;
+          const fgX = cx + (cellW - fgW) / 2;
+          const fgY = cy + (cellH - fgH) / 2;
+          const innerR = Math.min(radius, Math.round(Math.min(fgW, fgH) * 0.04));
 
-        const cellDark = isDarkBackground(cellPreset);
-        const innerPad = Math.round(Math.min(cellW, cellH) * 0.075);
-        const availW = Math.max(10, cellW - innerPad * 2);
-        const availH = Math.max(10, cellH - innerPad * 2);
-        const frameScale = Math.min(availW / sw, availH / sh);
-        const fgW = sw * frameScale;
-        const fgH = sh * frameScale;
-        const fgX = cx + (cellW - fgW) / 2;
-        const fgY = cy + (cellH - fgH) / 2;
-        const innerR = Math.round(Math.min(cellW, cellH) * 0.025);
-        const mat = Math.max(2, Math.round(Math.min(cellW, cellH) * 0.014));
+          ctx.save();
+          ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.4)' : 'rgba(15, 23, 42, 0.16)';
+          ctx.shadowBlur = Math.round(Math.min(cellW, cellH) * 0.045);
+          ctx.fillStyle = 'rgba(0,0,0,0.01)';
+          drawRoundedRect(ctx, fgX, fgY, fgW, fgH, innerR);
+          ctx.fill();
+          ctx.restore();
 
-        ctx.save();
-        ctx.shadowColor = cellDark ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
-        ctx.shadowBlur = Math.round(Math.min(cellW, cellH) * 0.05);
-        ctx.fillStyle = cellDark ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
-        drawRoundedRect(ctx, fgX - mat, fgY - mat, fgW + mat * 2, fgH + mat * 2, innerR + 2);
-        ctx.fill();
-        ctx.restore();
+          ctx.save();
+          drawRoundedRect(ctx, fgX, fgY, fgW, fgH, innerR);
+          ctx.clip();
+          ctx.filter = filterCss;
+          const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
+          ctx.drawImage(media, dx, dy, drawW, drawH);
+          ctx.restore();
+        } else {
+          ctx.save();
+          ctx.translate(cx, cy);
+          drawPresetBackground(ctx, cellPreset, cellW, cellH, localTime);
+          ctx.restore();
 
-        ctx.save();
-        drawRoundedRect(ctx, fgX, fgY, fgW, fgH, innerR);
-        ctx.clip();
-        ctx.filter = filterCss;
-        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
-        ctx.drawImage(media, dx, dy, drawW, drawH);
-        ctx.restore();
+          const cellDark = isDarkBackground(cellPreset);
+          const innerPad = Math.round(Math.min(cellW, cellH) * 0.075);
+          const availW = Math.max(10, cellW - innerPad * 2);
+          const availH = Math.max(10, cellH - innerPad * 2);
+          const frameScale = Math.min(availW / sw, availH / sh);
+          const fgW = sw * frameScale;
+          const fgH = sh * frameScale;
+          const fgX = cx + (cellW - fgW) / 2;
+          const fgY = cy + (cellH - fgH) / 2;
+          const innerR = Math.round(Math.min(cellW, cellH) * 0.025);
+          const mat = Math.max(2, Math.round(Math.min(cellW, cellH) * 0.014));
+
+          ctx.save();
+          ctx.shadowColor = cellDark ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
+          ctx.shadowBlur = Math.round(Math.min(cellW, cellH) * 0.05);
+          ctx.fillStyle = cellDark ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
+          drawRoundedRect(ctx, fgX - mat, fgY - mat, fgW + mat * 2, fgH + mat * 2, innerR + 2);
+          ctx.fill();
+          ctx.restore();
+
+          ctx.save();
+          drawRoundedRect(ctx, fgX, fgY, fgW, fgH, innerR);
+          ctx.clip();
+          ctx.filter = filterCss;
+          const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
+          ctx.drawImage(media, dx, dy, drawW, drawH);
+          ctx.restore();
+        }
       } else {
         ctx.filter = filterCss;
         const coverScale = Math.max(cellW / sw, cellH / sh);
@@ -490,8 +486,11 @@ export function drawSingleClipToCanvas(
     const media = resolveDrawable(clip.assetId);
     const preset = clip.backgroundPreset ?? 'warm-paper';
 
+    ctx.clearRect(0, 0, width, height);
     if (clip.fitMode === 'frame') {
-      drawPresetBackground(ctx, preset, width, height, localTime);
+      if (preset !== 'transparent') {
+        drawPresetBackground(ctx, preset, width, height, localTime);
+      }
     } else {
       ctx.fillStyle = '#0F1115';
       ctx.fillRect(0, 0, width, height);
@@ -540,16 +539,18 @@ export function drawSingleClipToCanvas(
         ctx.drawImage(media, dx, dy, drawW, drawH);
         ctx.restore();
       } else {
-        // Preset background + gallery mat frame (extra margin so themed artwork shines around photo)
         const refUnit = Math.min(width, height) / 1080;
+        const isTransparent = preset === 'transparent';
         const isFilm = preset === 'film-strip';
         const isPortrait = height > width;
-        const padX =
-          isFilm && isPortrait
+        const padX = isTransparent
+          ? Math.round(Math.min(width, height) * 0.04)
+          : isFilm && isPortrait
             ? Math.round(74 * refUnit)
             : Math.round(Math.min(width, height) * 0.085);
-        const padY =
-          isFilm && !isPortrait
+        const padY = isTransparent
+          ? Math.round(Math.min(width, height) * 0.04)
+          : isFilm && !isPortrait
             ? Math.round(74 * refUnit)
             : Math.round(Math.min(width, height) * 0.085);
         const availW = width - padX * 2;
@@ -563,21 +564,23 @@ export function drawSingleClipToCanvas(
         const darkBg = isDarkBackground(preset);
         const matBorder = Math.max(4, Math.round(8 * refUnit));
 
-        ctx.save();
-        ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
-        ctx.shadowBlur = Math.round(Math.min(width, height) * 0.036);
-        ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.012);
-        ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
-        drawRoundedRect(
-          ctx,
-          fgX - matBorder,
-          fgY - matBorder,
-          fgW + matBorder * 2,
-          fgH + matBorder * 2,
-          radius + 3
-        );
-        ctx.fill();
-        ctx.restore();
+        if (!isTransparent) {
+          ctx.save();
+          ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
+          ctx.shadowBlur = Math.round(Math.min(width, height) * 0.036);
+          ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.012);
+          ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
+          drawRoundedRect(
+            ctx,
+            fgX - matBorder,
+            fgY - matBorder,
+            fgW + matBorder * 2,
+            fgH + matBorder * 2,
+            radius + 3
+          );
+          ctx.fill();
+          ctx.restore();
+        }
 
         ctx.save();
         drawRoundedRect(ctx, fgX, fgY, fgW, fgH, radius);
@@ -658,129 +661,10 @@ export function drawSingleClipToCanvas(
     ctx.restore();
   }
 
-  // Draw Caption text with 9-grid layout, fine-tune X/Y offsets, and animation
-  const rawText = clip.caption.text.trim();
-  if (rawText) {
-    ctx.save();
-    const anim = clip.caption.animation;
-    const enterDur = Math.min(0.55, clip.duration * 0.25);
-    const exitDur = Math.min(0.4, clip.duration * 0.2);
-
-    let alpha = 1;
-    let animOffsetY = 0;
-    let displayText = rawText;
-
-    if (anim === 'fade') {
-      if (localTime < enterDur) alpha = easeOutCubic(localTime / enterDur);
-      else if (localTime > clip.duration - exitDur) {
-        alpha = easeOutCubic(Math.max(0, (clip.duration - localTime) / exitDur));
-      }
-    } else if (anim === 'slide-up') {
-      if (localTime < enterDur) {
-        const p = easeOutCubic(localTime / enterDur);
-        alpha = p;
-        animOffsetY = (1 - p) * 32 * refUnit;
-      } else if (localTime > clip.duration - exitDur) {
-        const p = easeOutCubic(Math.max(0, (clip.duration - localTime) / exitDur));
-        alpha = p;
-        animOffsetY = -(1 - p) * 14 * refUnit;
-      }
-    } else if (anim === 'typewriter') {
-      const typeDur = Math.min(2.2, Math.max(0.6, clip.duration * 0.55));
-      const chars = Array.from(rawText);
-      const count = Math.max(
-        1,
-        Math.min(chars.length, Math.ceil((localTime / typeDur) * chars.length))
-      );
-      displayText = chars.slice(0, count).join('');
-      if (localTime > clip.duration - exitDur) {
-        alpha = easeOutCubic(Math.max(0, (clip.duration - localTime) / exitDur));
-      }
-    }
-
-    ctx.globalAlpha = Math.max(0, Math.min(1, alpha * captionAlphaMul));
-    const fontSize = Math.max(16, Math.round(clip.caption.fontSize * refUnit));
-    const fontFamily = FONT_FAMILY_MAP[clip.caption.font] ?? FONT_FAMILY_MAP.sans;
-    ctx.font = `600 ${fontSize}px ${fontFamily}`;
-    ctx.textBaseline = 'middle';
-
-    const gridPos = normalizeCaptionPosition(clip.caption.position);
-    const [row, col] = gridPos.split('-') as ['top' | 'middle' | 'bottom', 'left' | 'center' | 'right'];
-
-    const marginX = Math.round(width * 0.065);
-    const maxTextWidth = col === 'center' ? width * 0.74 : width * 0.72;
-    const lines = wrapTextLines(ctx, displayText, maxTextWidth);
-    const lineHeight = fontSize * 1.4;
-    const blockHeight = lines.length * lineHeight;
-
-    let maxLineWidth = 0;
-    for (const line of lines) {
-      maxLineWidth = Math.max(maxLineWidth, ctx.measureText(line).width);
-    }
-
-    const padX = Math.round(28 * refUnit);
-    const padY = Math.round(16 * refUnit);
-    const bgW = Math.min(width * 0.9, maxLineWidth + padX * 2);
-    const bgH = blockHeight + padY * 2;
-
-    let baseCenterY = height * 0.84;
-    if (row === 'top') baseCenterY = height * 0.16;
-    else if (row === 'middle') baseCenterY = height * 0.5;
-
-    let baseBgX = (width - bgW) / 2;
-    if (col === 'left') baseBgX = marginX;
-    else if (col === 'right') baseBgX = width - marginX - bgW;
-
-    const userDx = ((clip.caption.offsetX ?? 0) / 100) * width;
-    const userDy = ((clip.caption.offsetY ?? 0) / 100) * height;
-
-    const bgX = clamp(baseBgX + userDx, Math.round(12 * refUnit), Math.max(12, width - bgW - 12 * refUnit));
-    const centerY = clamp(
-      baseCenterY + userDy + animOffsetY,
-      bgH / 2 + 12 * refUnit,
-      height - bgH / 2 - 12 * refUnit
-    );
-    const bgY = centerY - bgH / 2;
-
-    if (clip.caption.bgStyle === 'pill') {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.58)';
-      drawRoundedRect(ctx, bgX, bgY, bgW, bgH, Math.round(22 * refUnit));
-      ctx.fill();
-    } else if (clip.caption.bgStyle === 'box') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.86)';
-      drawRoundedRect(ctx, bgX, bgY, bgW, bgH, Math.round(14 * refUnit));
-      ctx.fill();
-    }
-
-    if (clip.caption.bgStyle === 'shadow') {
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
-      ctx.shadowBlur = Math.round(14 * refUnit);
-      ctx.shadowOffsetY = Math.round(3 * refUnit);
-    }
-
-    ctx.fillStyle =
-      clip.caption.bgStyle === 'box' && clip.caption.color.toUpperCase() === '#FFFFFF'
-        ? '#111827'
-        : clip.caption.color;
-
-    let textAnchorX = bgX + bgW / 2;
-    if (col === 'left') {
-      ctx.textAlign = 'left';
-      textAnchorX = bgX + padX;
-    } else if (col === 'right') {
-      ctx.textAlign = 'right';
-      textAnchorX = bgX + bgW - padX;
-    } else {
-      ctx.textAlign = 'center';
-      textAnchorX = bgX + bgW / 2;
-    }
-
-    const startY = centerY - blockHeight / 2 + lineHeight / 2;
-    for (let i = 0; i < lines.length; i++) {
-      ctx.fillText(lines[i], textAnchorX, startY + i * lineHeight);
-    }
-
-    ctx.restore();
+  // Draw ALL Captions (primary + extraCaptions) with artistic designs & ornaments
+  const allCaptions = getClipCaptions(clip);
+  for (const cap of allCaptions) {
+    drawCaptionItem(ctx, cap, clip.duration, localTime, width, height, captionAlphaMul);
   }
 
   ctx.restore();

@@ -40,6 +40,8 @@ export interface CollageCell {
 }
 
 export type BackgroundPreset =
+  // Transparent
+  | 'transparent'
   // Themed patterned scene backgrounds (8)
   | 'birthday-cake'
   | 'sunny-beach'
@@ -78,7 +80,30 @@ export type CaptionPosition = CaptionGridPosition | 'top' | 'center' | 'bottom';
 
 export type CaptionAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter';
 export type CaptionFont = 'sans' | 'serif' | 'rounded' | 'handwriting';
-export type CaptionBgStyle = 'pill' | 'shadow' | 'box' | 'none';
+
+export type CaptionBgStyle =
+  | 'pill'
+  | 'box'
+  | 'shadow'
+  | 'none'
+  | 'polaroid-tape'
+  | 'neon-glow'
+  | 'gold-ribbon'
+  | 'brush-stroke'
+  | 'film-subtitle'
+  | 'speech-bubble'
+  | 'stamp-badge'
+  | 'gradient-pill';
+
+export type CaptionOrnament =
+  | 'none'
+  | 'sparkles'
+  | 'hearts'
+  | 'laurel'
+  | 'quotes'
+  | 'underline'
+  | 'stars';
+
 export type ColorFilter = 'none' | 'warm' | 'fresh' | 'vintage' | 'bw';
 
 export type BuiltinTrackId =
@@ -104,12 +129,27 @@ export interface CaptionConfig {
   fontSize: number; // 24..72 on 1080 reference
   color: string;
   bgStyle: CaptionBgStyle;
+  ornament?: CaptionOrnament;
   position: CaptionPosition;
   offsetX?: number; // -35 .. +35 (% of canvas width)
   offsetY?: number; // -35 .. +35 (% of canvas height)
   animation: CaptionAnimation;
   showDateBadge: boolean;
   showLocationBadge?: boolean;
+}
+
+export interface ExtraCaptionItem {
+  id: string;
+  text: string;
+  font: CaptionFont;
+  fontSize: number;
+  color: string;
+  bgStyle: CaptionBgStyle;
+  ornament?: CaptionOrnament;
+  position: CaptionPosition;
+  offsetX?: number;
+  offsetY?: number;
+  animation: CaptionAnimation;
 }
 
 export interface ClipItem {
@@ -137,6 +177,7 @@ export interface ClipItem {
   transitionOut: TransitionType;
   transitionDuration: number;
   caption: CaptionConfig;
+  extraCaptions?: ExtraCaptionItem[];
   takenAt?: number;
   gps?: GpsCoords;
   locationName?: string;
@@ -243,6 +284,7 @@ export const DEFAULT_CAPTION: CaptionConfig = {
   fontSize: 42,
   color: '#FFFFFF',
   bgStyle: 'pill',
+  ornament: 'none',
   position: 'bottom-center',
   offsetX: 0,
   offsetY: 0,
@@ -250,6 +292,32 @@ export const DEFAULT_CAPTION: CaptionConfig = {
   showDateBadge: false,
   showLocationBadge: false,
 };
+
+export function getClipCaptions(clip: ClipItem): Array<ExtraCaptionItem> {
+  const list: ExtraCaptionItem[] = [
+    {
+      id: 'primary',
+      text: clip.caption.text,
+      font: clip.caption.font,
+      fontSize: clip.caption.fontSize,
+      color: clip.caption.color,
+      bgStyle: clip.caption.bgStyle,
+      ornament: clip.caption.ornament ?? 'none',
+      position: clip.caption.position,
+      offsetX: clip.caption.offsetX ?? 0,
+      offsetY: clip.caption.offsetY ?? 0,
+      animation: clip.caption.animation,
+    },
+  ];
+  if (clip.extraCaptions && clip.extraCaptions.length > 0) {
+    list.push(...clip.extraCaptions);
+  }
+  return list;
+}
+
+export function getActiveCaptionCount(clip: ClipItem): number {
+  return getClipCaptions(clip).filter((c) => c.text.trim().length > 0).length;
+}
 
 export function getCollageCellCount(layout?: CollageLayout): number {
   switch (layout) {
@@ -299,6 +367,15 @@ export interface BackgroundPresetMeta {
 }
 
 export const BACKGROUND_PRESETS: BackgroundPresetMeta[] = [
+  // Transparent background first in minimal (and clearly visible in all)
+  {
+    id: 'transparent',
+    label: '全透明',
+    category: 'minimal',
+    swatchCss:
+      'conic-gradient(#cbd5e1 90deg, #ffffff 90deg 180deg, #cbd5e1 180deg 270deg, #ffffff 270deg) 0 0 / 10px 10px',
+    isDark: false,
+  },
   // Themed patterned scenes (8)
   {
     id: 'birthday-cake',

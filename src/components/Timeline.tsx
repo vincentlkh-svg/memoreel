@@ -11,6 +11,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import type { AudioTrackConfig, ClipItem, SelectionTarget, TimelineLayout } from '../types';
+import { getActiveCaptionCount } from '../types';
 import { clamp, formatTimecode } from '../utils/format';
 
 interface TimelineProps {
@@ -263,10 +264,12 @@ export const Timeline: React.FC<TimelineProps> = ({
                                     : '雙格'}
                             </span>
                           )}
-                          {clip.caption.text.trim() && (
+                          {getActiveCaptionCount(clip) > 0 && (
                             <span className="tl-tag" title="已設定字幕">
                               <Type size={10} />
-                              字
+                              {getActiveCaptionCount(clip) > 1
+                                ? `${getActiveCaptionCount(clip)}字`
+                                : '字'}
                             </span>
                           )}
                           {clip.type === 'video' && (

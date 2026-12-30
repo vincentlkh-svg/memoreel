@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  Calendar,
   ChevronsDownUp,
   ChevronsUpDown,
   Clock,
@@ -12,7 +11,6 @@ import {
   MapPin,
   Music,
   Palette,
-  RotateCcw,
   Sliders,
   Sparkles,
   Trash2,
@@ -23,10 +21,6 @@ import {
 import type {
   AudioTrackConfig,
   BackgroundPreset,
-  CaptionAnimation,
-  CaptionBgStyle,
-  CaptionFont,
-  CaptionGridPosition,
   ClipItem,
   ColorFilter,
   FitMode,
@@ -36,12 +30,13 @@ import type {
 import {
   BACKGROUND_PRESETS,
   DEFAULT_KEN_BURNS_CUSTOM,
-  normalizeCaptionPosition,
+  getActiveCaptionCount,
 } from '../types';
 import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
 import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
+import { CaptionEditorSection } from './CaptionEditorSection';
 import { COLLAGE_LAYOUT_OPTIONS, CollageSection } from './CollageSection';
 import { KenBurnsEditor } from './KenBurnsEditor';
 
@@ -76,18 +71,6 @@ const TRANSITION_OPTIONS: Array<{ value: TransitionType; label: string }> = [
   { value: 'blur', label: '柔和模糊' },
 ];
 
-const NINE_GRID_OPTIONS: Array<{ value: CaptionGridPosition; label: string }> = [
-  { value: 'top-left', label: '左上' },
-  { value: 'top-center', label: '正上' },
-  { value: 'top-right', label: '右上' },
-  { value: 'middle-left', label: '左中' },
-  { value: 'middle-center', label: '正中' },
-  { value: 'middle-right', label: '右中' },
-  { value: 'bottom-left', label: '左下' },
-  { value: 'bottom-center', label: '正下' },
-  { value: 'bottom-right', label: '右下' },
-];
-
 const FILTER_OPTIONS: Array<{ value: ColorFilter; label: string }> = [
   { value: 'none', label: '原色' },
   { value: 'warm', label: '暖陽' },
@@ -95,15 +78,6 @@ const FILTER_OPTIONS: Array<{ value: ColorFilter; label: string }> = [
   { value: 'vintage', label: '懷舊膠片' },
   { value: 'bw', label: '黑白' },
 ];
-
-const FONT_OPTIONS: Array<{ value: CaptionFont; label: string }> = [
-  { value: 'sans', label: '思源黑體' },
-  { value: 'serif', label: '優雅宋體' },
-  { value: 'rounded', label: '溫潤圓體' },
-  { value: 'handwriting', label: '文青手寫' },
-];
-
-const COLOR_SWATCHES = ['#FFFFFF', '#FEF3C7', '#FDE68A', '#111827', '#1E3A8A', '#F43F5E'];
 
 type SectionKey = 'collage' | 'framing' | 'caption' | 'timing' | 'exif';
 
@@ -387,9 +361,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     const clip = clipIdx >= 0 ? clips[clipIdx] : null;
     if (clip) {
       const srcDur = clip.sourceDuration ?? clip.duration;
-      const gridPos = normalizeCaptionPosition(clip.caption.position);
-      const offsetX = clip.caption.offsetX ?? 0;
-      const offsetY = clip.caption.offsetY ?? 0;
       const isCollage = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
       const activeBg: BackgroundPreset = clip.backgroundPreset ?? 'warm-paper';
       const activeBgLabel =
@@ -408,9 +379,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             ? '模糊背景'
             : activeBgLabel;
 
-      const captionSummary = clip.caption.text.trim()
-        ? `${NINE_GRID_OPTIONS.find((o) => o.value === gridPos)?.label ?? '正下'}`
-        : '未設定';
+      const activeCapCount = getActiveCaptionCount(clip);
+      const captionSummary = activeCapCount > 0 ? `${activeCapCount} 組字幕` : '未設定';
 
       const timingSummary =
         clip.type === 'video'
@@ -649,7 +619,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </AccordionSection>
 
-            {/* Category 3: Caption & 9-Grid Position */}
+            {/* Category 3: Multi-Caption & Artistic Styles */}
             <AccordionSection
               id="acc-section-caption"
               title="回憶字幕 Caption"
@@ -658,276 +628,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               isOpen={openSections.caption}
               onToggle={() => toggleSection('caption')}
             >
-              <div className="field-label">
-                <span>字幕文字</span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  {clip.takenAt && (
-                    <button
-                      className="chip-btn"
-                      style={{ padding: '2px 7px', fontSize: 11 }}
-                      onClick={() =>
-                        onUpdateClip(clip.id, (c) => ({
-                          ...c,
-                          caption: {
-                            ...c.caption,
-                            text: c.caption.text
-                              ? `${c.caption.text} ${formatDateShort(c.takenAt)}`
-                              : formatDateShort(c.takenAt),
-                          },
-                        }))
-                      }
-                    >
-                      <Calendar size={10} />
-                      日期
-                    </button>
-                  )}
-                  {clip.locationName?.trim() && (
-                    <button
-                      id="btn-insert-location"
-                      className="chip-btn"
-                      style={{ padding: '2px 7px', fontSize: 11 }}
-                      onClick={() =>
-                        onUpdateClip(clip.id, (c) => ({
-                          ...c,
-                          caption: {
-                            ...c.caption,
-                            text: c.caption.text
-                              ? `${c.caption.text} · ${c.locationName}`
-                              : c.locationName ?? '',
-                          },
-                        }))
-                      }
-                    >
-                      <MapPin size={10} />
-                      地點
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <textarea
-                id="input-caption-text"
-                className="textarea-control"
-                placeholder="輸入想留下的回憶文字（支援換行）..."
-                value={clip.caption.text}
-                onChange={(e) =>
-                  onUpdateClip(clip.id, (c) => ({
-                    ...c,
-                    caption: { ...c.caption, text: e.target.value },
-                  }))
-                }
+              <CaptionEditorSection
+                clip={clip}
+                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
               />
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>九宮格位置</span>
-                <span className="field-value">
-                  {NINE_GRID_OPTIONS.find((o) => o.value === gridPos)?.label}
-                </span>
-              </div>
-              <div className="nine-grid-picker" role="group" aria-label="字幕九宮格位置">
-                {NINE_GRID_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    id={`btn-pos-${opt.value}`}
-                    type="button"
-                    className={`nine-grid-cell ${gridPos === opt.value ? 'active' : ''}`}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, position: opt.value },
-                      }))
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="finetune-box">
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                    位置微調
-                  </span>
-                  {(offsetX !== 0 || offsetY !== 0) && (
-                    <button
-                      id="btn-reset-caption-offset"
-                      type="button"
-                      className="chip-btn"
-                      style={{ padding: '2px 7px', fontSize: 11 }}
-                      onClick={() =>
-                        onUpdateClip(clip.id, (c) => ({
-                          ...c,
-                          caption: { ...c.caption, offsetX: 0, offsetY: 0 },
-                        }))
-                      }
-                    >
-                      <RotateCcw size={10} />
-                      重設
-                    </button>
-                  )}
-                </div>
-
-                <div>
-                  <div className="field-label" style={{ marginBottom: 4 }}>
-                    <span style={{ fontWeight: 500, fontSize: 11.5 }}>水平微調 X</span>
-                    <span className="field-value tabular">
-                      {offsetX > 0 ? `+${offsetX}%` : `${offsetX}%`}
-                    </span>
-                  </div>
-                  <input
-                    id="slider-caption-offset-x"
-                    type="range"
-                    className="range-slider"
-                    min={-35}
-                    max={35}
-                    step={1}
-                    value={offsetX}
-                    onChange={(e) =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, offsetX: Number(e.target.value) },
-                      }))
-                    }
-                  />
-                </div>
-
-                <div>
-                  <div className="field-label" style={{ marginBottom: 4 }}>
-                    <span style={{ fontWeight: 500, fontSize: 11.5 }}>垂直微調 Y</span>
-                    <span className="field-value tabular">
-                      {offsetY > 0 ? `+${offsetY}%` : `${offsetY}%`}
-                    </span>
-                  </div>
-                  <input
-                    id="slider-caption-offset-y"
-                    type="range"
-                    className="range-slider"
-                    min={-35}
-                    max={35}
-                    step={1}
-                    value={offsetY}
-                    onChange={(e) =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, offsetY: Number(e.target.value) },
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>字體風格</span>
-              </div>
-              <div className="option-grid-2">
-                {FONT_OPTIONS.map((f) => (
-                  <button
-                    key={f.value}
-                    className={`option-pill ${clip.caption.font === f.value ? 'active' : ''}`}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, font: f.value },
-                      }))
-                    }
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>字幕動畫</span>
-              </div>
-              <div className="option-grid-2">
-                {(
-                  [
-                    ['fade', '柔和淡入'],
-                    ['slide-up', '上滑浮現'],
-                    ['typewriter', '打字機'],
-                    ['none', '無動畫'],
-                  ] as Array<[CaptionAnimation, string]>
-                ).map(([anim, label]) => (
-                  <button
-                    key={anim}
-                    className={`option-pill ${clip.caption.animation === anim ? 'active' : ''}`}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, animation: anim },
-                      }))
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>文字底樣式</span>
-              </div>
-              <div className="option-grid-2">
-                {(
-                  [
-                    ['pill', '半透黑膠囊'],
-                    ['box', '清爽白底條'],
-                    ['shadow', '電影陰影'],
-                    ['none', '純淨無底'],
-                  ] as Array<[CaptionBgStyle, string]>
-                ).map(([bg, label]) => (
-                  <button
-                    key={bg}
-                    className={`option-pill ${clip.caption.bgStyle === bg ? 'active' : ''}`}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, bgStyle: bg },
-                      }))
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>字體大小</span>
-                <span className="field-value tabular">{clip.caption.fontSize}px</span>
-              </div>
-              <input
-                type="range"
-                className="range-slider"
-                min={24}
-                max={68}
-                step={2}
-                value={clip.caption.fontSize}
-                onChange={(e) =>
-                  onUpdateClip(clip.id, (c) => ({
-                    ...c,
-                    caption: { ...c.caption, fontSize: Number(e.target.value) },
-                  }))
-                }
-              />
-
-              <div className="field-label" style={{ marginTop: 12 }}>
-                <span>文字顏色</span>
-              </div>
-              <div className="color-swatches">
-                {COLOR_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    className={`color-swatch ${clip.caption.color === hex ? 'active' : ''}`}
-                    style={{ background: hex }}
-                    onClick={() =>
-                      onUpdateClip(clip.id, (c) => ({
-                        ...c,
-                        caption: { ...c.caption, color: hex },
-                      }))
-                    }
-                  />
-                ))}
-              </div>
             </AccordionSection>
 
             {/* Category 4: Timing & Video Audio */}

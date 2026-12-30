@@ -268,6 +268,10 @@ export function drawPresetBackground(
   const refUnit = Math.min(width, height) / 1080;
 
   switch (preset) {
+    case 'transparent': {
+      // Leave alpha channel untouched (or clear when drawing root canvas)
+      break;
+    }
     /* ==================== 8 PATTERNED SCENE BACKGROUNDS ==================== */
     case 'birthday-cake': {
       const g = ctx.createLinearGradient(0, 0, width, height);
