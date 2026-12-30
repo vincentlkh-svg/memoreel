@@ -1739,7 +1739,7 @@ button:disabled {
 /* Multi-Photo Collage Controls */
 .collage-layout-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 5px;
 }
 
@@ -1807,6 +1807,17 @@ button:disabled {
   grid-template-columns: repeat(3, 1fr);
 }
 
+.collage-slots-1-2 {
+  grid-template-columns: 1.25fr 1fr;
+  grid-template-rows: repeat(2, 1fr);
+}
+
+.collage-slots-1-2 .collage-slot-tile:first-child {
+  grid-row: 1 / 3;
+  aspect-ratio: auto;
+  height: 100%;
+}
+
 .collage-slot-tile {
   position: relative;
   aspect-ratio: 4 / 3;
@@ -1821,7 +1832,7 @@ button:disabled {
 }
 
 .collage-slots-1col .collage-slot-tile {
-  aspect-ratio: 16 / 6;
+  aspect-ratio: 16 / 5.2;
 }
 
 .collage-slot-tile:hover {
@@ -1936,11 +1947,19 @@ button:disabled {
 }
 
 .bg-preset-swatch {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
   border: 1px solid rgba(15, 23, 42, 0.14);
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bg-swatch-icon {
+  font-size: 13px;
+  line-height: 1;
 }
 
 .bg-preset-label {

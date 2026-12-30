@@ -1,6 +1,6 @@
 import type {
-  BackgroundPreset,
   ClipItem,
+  CollageLayout,
   ColorFilter,
   KenBurnsCustomConfig,
   KenBurnsType,
@@ -13,6 +13,7 @@ import {
 } from '../types';
 import type { ActiveFrameState } from '../utils/timeline';
 import { clamp, formatDateShort } from '../utils/format';
+import { drawPresetBackground, isDarkBackground } from './backgrounds';
 
 export type DrawableMedia = HTMLImageElement | HTMLVideoElement | ImageBitmap | HTMLCanvasElement;
 
@@ -118,159 +119,6 @@ function drawMapPinIcon(
   ctx.restore();
 }
 
-/**
- * Renders one of the 10 curated Canvas preset backgrounds (shared by Preview & MP4 Export).
- */
-export function drawPresetBackground(
-  ctx: CanvasRenderingContext2D,
-  preset: BackgroundPreset,
-  width: number,
-  height: number
-) {
-  ctx.save();
-  const refUnit = Math.min(width, height) / 1080;
-
-  switch (preset) {
-    case 'pure-white': {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'soft-charcoal': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#232732');
-      g.addColorStop(1, '#0F1117');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'sunset-glow': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#FDE7D0');
-      g.addColorStop(0.55, '#F7BFA9');
-      g.addColorStop(1, '#E89DA5');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'sky-breeze': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#E0F2FE');
-      g.addColorStop(0.55, '#DBEAFE');
-      g.addColorStop(1, '#E0E7FF');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'mint-sage': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#ECFDF5');
-      g.addColorStop(0.55, '#D1FAE5');
-      g.addColorStop(1, '#DDF4F7');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'lavender-mist': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#F3E8FF');
-      g.addColorStop(0.55, '#FCE7F3');
-      g.addColorStop(1, '#FFF1F2');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'kraft-journal': {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#E5D1B2');
-      g.addColorStop(1, '#CFAF84');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-
-      // Gentle vintage journal vignette
-      const rad = ctx.createRadialGradient(
-        width / 2,
-        height / 2,
-        Math.min(width, height) * 0.25,
-        width / 2,
-        height / 2,
-        Math.max(width, height) * 0.78
-      );
-      rad.addColorStop(0, 'rgba(255,255,255,0.06)');
-      rad.addColorStop(1, 'rgba(92,62,32,0.18)');
-      ctx.fillStyle = rad;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-    case 'film-strip': {
-      ctx.fillStyle = '#14161B';
-      ctx.fillRect(0, 0, width, height);
-
-      const isPortrait = height > width;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      if (isPortrait) {
-        // Sprocket holes along left and right rails
-        const holeW = Math.round(24 * refUnit);
-        const holeH = Math.round(38 * refUnit);
-        const step = Math.round(64 * refUnit);
-        const margin = Math.round(16 * refUnit);
-        const r = Math.round(5 * refUnit);
-        for (let y = Math.round(20 * refUnit); y < height - holeH; y += step) {
-          drawRoundedRect(ctx, margin, y, holeW, holeH, r);
-          ctx.fill();
-          drawRoundedRect(ctx, width - margin - holeW, y, holeW, holeH, r);
-          ctx.fill();
-        }
-      } else {
-        // Sprocket holes along top and bottom rails
-        const holeW = Math.round(38 * refUnit);
-        const holeH = Math.round(24 * refUnit);
-        const step = Math.round(64 * refUnit);
-        const margin = Math.round(16 * refUnit);
-        const r = Math.round(5 * refUnit);
-        for (let x = Math.round(20 * refUnit); x < width - holeW; x += step) {
-          drawRoundedRect(ctx, x, margin, holeW, holeH, r);
-          ctx.fill();
-          drawRoundedRect(ctx, x, height - margin - holeH, holeW, holeH, r);
-          ctx.fill();
-        }
-      }
-      break;
-    }
-    case 'linen-dots': {
-      ctx.fillStyle = '#FAF7F2';
-      ctx.fillRect(0, 0, width, height);
-
-      const spacing = Math.max(18, Math.round(44 * refUnit));
-      const dotR = Math.max(1.4, 3.2 * refUnit);
-      ctx.fillStyle = 'rgba(176, 158, 134, 0.34)';
-      for (let y = spacing / 2; y < height; y += spacing) {
-        for (let x = spacing / 2; x < width; x += spacing) {
-          ctx.beginPath();
-          ctx.arc(x, y, dotR, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      break;
-    }
-    case 'warm-paper':
-    default: {
-      const g = ctx.createLinearGradient(0, 0, width, height);
-      g.addColorStop(0, '#FAF7F1');
-      g.addColorStop(1, '#EFE9DC');
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, width, height);
-      break;
-    }
-  }
-
-  ctx.restore();
-}
-
-function isDarkBackground(preset?: BackgroundPreset): boolean {
-  return preset === 'soft-charcoal' || preset === 'film-strip';
-}
-
 interface KenBurnsTransform {
   scale: number;
   focusX: number;
@@ -333,26 +181,78 @@ function computeDrawRect(
   return { dx, dy, drawW, drawH };
 }
 
-function drawCollageClip(
+function drawBlurredBackdrop(
   ctx: CanvasRenderingContext2D,
-  resolveDrawable: (assetId: string) => DrawableMedia | null,
-  clip: ClipItem,
-  clipIndex: number,
+  media: DrawableMedia | null,
   filterCss: string,
-  progress: number,
   width: number,
   height: number
 ) {
-  const preset = clip.backgroundPreset ?? 'warm-paper';
-  drawPresetBackground(ctx, preset, width, height);
+  ctx.fillStyle = '#0F1115';
+  ctx.fillRect(0, 0, width, height);
+  if (!media) return;
+  const { sw, sh } = getDrawableSize(media);
+  const coverScale = Math.max(width / sw, height / sh);
+  ctx.save();
+  const blurPx = Math.max(16, Math.round(Math.min(width, height) * 0.032));
+  ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.12)`.trim();
+  const bgW = sw * coverScale * 1.14;
+  const bgH = sh * coverScale * 1.14;
+  ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
+  ctx.restore();
+}
 
-  const refUnit = Math.min(width, height) / 1080;
-  const layout = clip.collageLayout ?? 'split-v';
+interface CellRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function computeCollageRects(
+  layout: CollageLayout,
+  x: number,
+  y: number,
+  gridW: number,
+  gridH: number,
+  gap: number,
+  isPortrait: boolean
+): CellRect[] {
+  if (layout === 'grid-1-2') {
+    if (isPortrait) {
+      // Portrait 9:16: 1 big photo on top, 2 side-by-side below
+      const topH = (gridH - gap) * 0.54;
+      const botH = gridH - gap - topH;
+      const halfW = (gridW - gap) / 2;
+      return [
+        { x, y, w: gridW, h: topH },
+        { x, y: y + topH + gap, w: halfW, h: botH },
+        { x: x + halfW + gap, y: y + topH + gap, w: halfW, h: botH },
+      ];
+    } else {
+      // Landscape / Square: 1 big photo on left, 2 stacked on right
+      const leftW = (gridW - gap) * 0.56;
+      const rightW = gridW - gap - leftW;
+      const halfH = (gridH - gap) / 2;
+      return [
+        { x, y, w: leftW, h: gridH },
+        { x: x + leftW + gap, y, w: rightW, h: halfH },
+        { x: x + leftW + gap, y: y + halfH + gap, w: rightW, h: halfH },
+      ];
+    }
+  }
+
   let cols = 2;
   let rows = 1;
   if (layout === 'split-h') {
     cols = 1;
     rows = 2;
+  } else if (layout === 'split-3v') {
+    cols = 3;
+    rows = 1;
+  } else if (layout === 'split-3h') {
+    cols = 1;
+    rows = 3;
   } else if (layout === 'grid-2x2') {
     cols = 2;
     rows = 2;
@@ -361,28 +261,67 @@ function drawCollageClip(
     rows = 3;
   }
 
+  const cellW = (gridW - gap * (cols - 1)) / cols;
+  const cellH = (gridH - gap * (rows - 1)) / rows;
+  const rects: CellRect[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      rects.push({
+        x: x + c * (cellW + gap),
+        y: y + r * (cellH + gap),
+        w: cellW,
+        h: cellH,
+      });
+    }
+  }
+  return rects;
+}
+
+function drawCollageClip(
+  ctx: CanvasRenderingContext2D,
+  resolveDrawable: (assetId: string) => DrawableMedia | null,
+  clip: ClipItem,
+  clipIndex: number,
+  filterCss: string,
+  localTime: number,
+  progress: number,
+  width: number,
+  height: number
+) {
+  const useBlurBg = clip.collageBgMode === 'blur';
+  const preset = clip.backgroundPreset ?? 'warm-paper';
+
+  if (useBlurBg) {
+    const primaryAssetId = clip.collageCells?.[0]?.assetId || clip.assetId;
+    drawBlurredBackdrop(ctx, resolveDrawable(primaryAssetId), filterCss, width, height);
+  } else {
+    drawPresetBackground(ctx, preset, width, height, localTime);
+  }
+
+  const refUnit = Math.min(width, height) / 1080;
+  const layout = clip.collageLayout ?? 'split-v';
   const gap = Math.round((clip.collageGap ?? 14) * refUnit);
   const radius = Math.round((clip.collageRadius ?? 14) * refUnit);
-  const isFilm = preset === 'film-strip';
+  const isFilm = !useBlurBg && preset === 'film-strip';
   const isPortrait = height > width;
 
-  // Give extra outer padding if film-strip sprockets are visible along edges
-  const outerPadX = isFilm && isPortrait ? Math.max(gap, Math.round(56 * refUnit)) : Math.max(gap, Math.round(20 * refUnit));
-  const outerPadY = isFilm && !isPortrait ? Math.max(gap, Math.round(56 * refUnit)) : Math.max(gap, Math.round(20 * refUnit));
+  const outerPadX =
+    isFilm && isPortrait
+      ? Math.max(gap, Math.round(56 * refUnit))
+      : Math.max(gap, Math.round(22 * refUnit));
+  const outerPadY =
+    isFilm && !isPortrait
+      ? Math.max(gap, Math.round(56 * refUnit))
+      : Math.max(gap, Math.round(22 * refUnit));
 
   const gridW = width - outerPadX * 2;
   const gridH = height - outerPadY * 2;
-  const cellW = (gridW - gap * (cols - 1)) / cols;
-  const cellH = (gridH - gap * (rows - 1)) / rows;
+  const rects = computeCollageRects(layout, outerPadX, outerPadY, gridW, gridH, gap, isPortrait);
 
-  const darkBg = isDarkBackground(preset);
-  const totalCells = cols * rows;
+  const darkBg = useBlurBg || isDarkBackground(preset);
 
-  for (let i = 0; i < totalCells; i++) {
-    const col = i % cols;
-    const row = Math.floor(i / cols);
-    const cx = outerPadX + col * (cellW + gap);
-    const cy = outerPadY + row * (cellH + gap);
+  for (let i = 0; i < rects.length; i++) {
+    const { x: cx, y: cy, w: cellW, h: cellH } = rects[i];
 
     const cellSpec =
       clip.collageCells?.[i] ??
@@ -398,10 +337,9 @@ function drawCollageClip(
     const media = cellSpec?.assetId ? resolveDrawable(cellSpec.assetId) : null;
 
     if (media && cellSpec) {
-      // Subtle lift shadow behind each photo tile
       ctx.save();
-      ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.36)' : 'rgba(15, 23, 42, 0.12)';
-      ctx.shadowBlur = Math.round(18 * refUnit);
+      ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.42)' : 'rgba(15, 23, 42, 0.14)';
+      ctx.shadowBlur = Math.round(20 * refUnit);
       ctx.shadowOffsetY = Math.round(5 * refUnit);
       ctx.fillStyle = darkBg ? '#1F242D' : '#FFFFFF';
       drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
@@ -422,7 +360,7 @@ function drawCollageClip(
       );
 
       if (cellSpec.fitMode === 'contain') {
-        ctx.fillStyle = darkBg ? '#0F1117' : '#F3F4F6';
+        ctx.fillStyle = darkBg ? 'rgba(15, 17, 23, 0.85)' : '#F3F4F6';
         ctx.fillRect(cx, cy, cellW, cellH);
         ctx.filter = filterCss;
         const containScale = Math.min(cellW / sw, cellH / sh);
@@ -436,10 +374,9 @@ function drawCollageClip(
       }
       ctx.restore();
     } else {
-      // Clean empty slot placeholder
       ctx.save();
-      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)';
-      ctx.strokeStyle = darkBg ? 'rgba(255, 255, 255, 0.18)' : 'rgba(15, 23, 42, 0.16)';
+      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.05)';
+      ctx.strokeStyle = darkBg ? 'rgba(255, 255, 255, 0.24)' : 'rgba(15, 23, 42, 0.16)';
       ctx.lineWidth = Math.max(1.5, 2.5 * refUnit);
       ctx.setLineDash([Math.round(10 * refUnit), Math.round(8 * refUnit)]);
       drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
@@ -449,7 +386,7 @@ function drawCollageClip(
       ctx.setLineDash([]);
       const fontSize = Math.max(14, Math.round(30 * refUnit));
       ctx.font = `600 ${fontSize}px "Inter", "Noto Sans TC", sans-serif`;
-      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.4)' : 'rgba(15, 23, 42, 0.35)';
+      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.55)' : 'rgba(15, 23, 42, 0.38)';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(`+ 格 ${i + 1}`, cx + cellW / 2, cy + cellH / 2);
@@ -475,13 +412,23 @@ export function drawSingleClipToCanvas(
   const filterCss = FILTER_CSS_MAP[activeFilter] ?? 'none';
 
   if (clip.collageLayout && clip.collageLayout !== 'single') {
-    drawCollageClip(ctx, resolveDrawable, clip, clipIndex, filterCss, progress, width, height);
+    drawCollageClip(
+      ctx,
+      resolveDrawable,
+      clip,
+      clipIndex,
+      filterCss,
+      localTime,
+      progress,
+      width,
+      height
+    );
   } else {
     const media = resolveDrawable(clip.assetId);
     const preset = clip.backgroundPreset ?? 'warm-paper';
 
     if (clip.fitMode === 'frame') {
-      drawPresetBackground(ctx, preset, width, height);
+      drawPresetBackground(ctx, preset, width, height, localTime);
     } else {
       ctx.fillStyle = '#0F1115';
       ctx.fillRect(0, 0, width, height);
@@ -506,13 +453,7 @@ export function drawSingleClipToCanvas(
         ctx.drawImage(media, dx, dy, drawW, drawH);
         ctx.restore();
       } else if (clip.fitMode === 'blur') {
-        ctx.save();
-        const blurPx = Math.max(14, Math.round(Math.min(width, height) * 0.032));
-        ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.1)`.trim();
-        const bgW = sw * coverScale * 1.12;
-        const bgH = sh * coverScale * 1.12;
-        ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
-        ctx.restore();
+        drawBlurredBackdrop(ctx, media, filterCss, width, height);
 
         const fgW = sw * containScale;
         const fgH = sh * containScale;
@@ -536,12 +477,18 @@ export function drawSingleClipToCanvas(
         ctx.drawImage(media, dx, dy, drawW, drawH);
         ctx.restore();
       } else {
-        // Preset background + gallery mat frame
+        // Preset background + gallery mat frame (extra margin so themed artwork shines around photo)
         const refUnit = Math.min(width, height) / 1080;
         const isFilm = preset === 'film-strip';
         const isPortrait = height > width;
-        const padX = isFilm && isPortrait ? Math.round(74 * refUnit) : Math.round(Math.min(width, height) * 0.07);
-        const padY = isFilm && !isPortrait ? Math.round(74 * refUnit) : Math.round(Math.min(width, height) * 0.07);
+        const padX =
+          isFilm && isPortrait
+            ? Math.round(74 * refUnit)
+            : Math.round(Math.min(width, height) * 0.085);
+        const padY =
+          isFilm && !isPortrait
+            ? Math.round(74 * refUnit)
+            : Math.round(Math.min(width, height) * 0.085);
         const availW = width - padX * 2;
         const availH = height - padY * 2;
         const frameScale = Math.min(availW / sw, availH / sh);
@@ -549,7 +496,7 @@ export function drawSingleClipToCanvas(
         const fgH = sh * frameScale;
         const fgX = (width - fgW) / 2;
         const fgY = (height - fgH) / 2;
-        const radius = Math.round(Math.min(width, height) * 0.014);
+        const radius = Math.round(Math.min(width, height) * 0.016);
         const darkBg = isDarkBackground(preset);
         const matBorder = Math.max(4, Math.round(8 * refUnit));
 

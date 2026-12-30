@@ -119,6 +119,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onNotify,
 }) => {
   const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
+  const [bgCategory, setBgCategory] = useState<'all' | 'scene' | 'minimal'>('all');
 
   // 1. Audio Inspector
   if (selection?.kind === 'audio' && audioTrack) {
@@ -361,7 +362,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const offsetY = clip.caption.offsetY ?? 0;
       const isCollage = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
       const activeBg: BackgroundPreset = clip.backgroundPreset ?? 'warm-paper';
-      const showBgPicker = isCollage || clip.fitMode === 'frame';
 
       const handleOnlineGeocode = async () => {
         if (!clip.gps) return;
@@ -546,9 +546,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             )}
 
-            {/* Framing, Preset Backgrounds, Ken Burns & Filter */}
+            {/* Framing, Collage Background Mode, Preset Backgrounds, Ken Burns & Filter */}
             <div className="inspector-section">
-              {!isCollage && (
+              {isCollage ? (
+                <div style={{ marginBottom: 12 }}>
+                  <div className="field-label">
+                    <span>分割畫面背景模式</span>
+                  </div>
+                  <div className="option-grid-2">
+                    <button
+                      id="btn-collage-bg-preset"
+                      type="button"
+                      className={`option-pill ${(clip.collageBgMode ?? 'preset') === 'preset' ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => ({
+                          ...c,
+                          collageBgMode: 'preset',
+                          backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+                        }))
+                      }
+                    >
+                      預設圖案背景
+                    </button>
+                    <button
+                      id="btn-collage-bg-blur"
+                      type="button"
+                      className={`option-pill ${clip.collageBgMode === 'blur' ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateClip(clip.id, (c) => ({ ...c, collageBgMode: 'blur' }))
+                      }
+                    >
+                      原圖模糊背景
+                    </button>
+                  </div>
+                </div>
+              ) : (
                 <>
                   <div className="field-label">
                     <span>畫面適配模式</span>
@@ -580,13 +612,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </>
               )}
 
-              {/* 10 Curated Preset Backgrounds (shown for frame mode or collage mode) */}
-              {showBgPicker && (
-                <div id="panel-bg-presets" style={{ marginTop: isCollage ? 0 : 14 }}>
+              {/* 18 Curated Preset Backgrounds (8 patterned scenes + 10 minimal textures) */}
+              {((isCollage && (clip.collageBgMode ?? 'preset') === 'preset') ||
+                (!isCollage && clip.fitMode === 'frame')) && (
+                <div id="panel-bg-presets" style={{ marginTop: isCollage ? 4 : 14 }}>
                   <div className="field-label">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                       <Palette size={13} />
-                      預設背景樣式
+                      背景圖案與質感
                     </span>
                     <button
                       id="btn-bg-apply-all"
@@ -598,8 +631,38 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       套用到全部
                     </button>
                   </div>
+
+                  <div className="batch-bar" style={{ marginBottom: 8 }}>
+                    <button
+                      id="btn-bg-cat-all"
+                      type="button"
+                      className={`chip-btn ${bgCategory === 'all' ? 'active' : ''}`}
+                      onClick={() => setBgCategory('all')}
+                    >
+                      全部 ({BACKGROUND_PRESETS.length})
+                    </button>
+                    <button
+                      id="btn-bg-cat-scene"
+                      type="button"
+                      className={`chip-btn ${bgCategory === 'scene' ? 'active' : ''}`}
+                      onClick={() => setBgCategory('scene')}
+                    >
+                      場景圖案 (8)
+                    </button>
+                    <button
+                      id="btn-bg-cat-minimal"
+                      type="button"
+                      className={`chip-btn ${bgCategory === 'minimal' ? 'active' : ''}`}
+                      onClick={() => setBgCategory('minimal')}
+                    >
+                      簡約質感 (10)
+                    </button>
+                  </div>
+
                   <div className="bg-preset-grid">
-                    {BACKGROUND_PRESETS.map((bg) => (
+                    {BACKGROUND_PRESETS.filter(
+                      (bg) => bgCategory === 'all' || bg.category === bgCategory
+                    ).map((bg) => (
                       <button
                         key={bg.id}
                         id={`btn-bg-${bg.id}`}
@@ -612,7 +675,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <span
                           className="bg-preset-swatch"
                           style={{ background: bg.swatchCss }}
-                        />
+                        >
+                          {bg.icon && <span className="bg-swatch-icon">{bg.icon}</span>}
+                        </span>
                         <span className="bg-preset-label">{bg.label}</span>
                       </button>
                     ))}

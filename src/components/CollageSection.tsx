@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Columns2,
+  Columns3,
   Grid2x2,
   Grid3x3,
   ImagePlus,
   LayoutGrid,
+  LayoutPanelLeft,
   Plus,
   Rows2,
-  Columns2,
+  Rows3,
   Square,
   Trash2,
   Wand2,
@@ -33,8 +36,11 @@ const LAYOUT_OPTIONS: Array<{
   icon: React.ReactNode;
 }> = [
   { value: 'single', label: '單張', desc: '1 張', icon: <Square size={14} /> },
-  { value: 'split-v', label: '左右雙格', desc: '垂直切', icon: <Columns2 size={14} /> },
-  { value: 'split-h', label: '上下雙格', desc: '打橫切', icon: <Rows2 size={14} /> },
+  { value: 'split-v', label: '左右雙格', desc: '2 直欄', icon: <Columns2 size={14} /> },
+  { value: 'split-h', label: '上下雙格', desc: '2 橫列', icon: <Rows2 size={14} /> },
+  { value: 'split-3v', label: '左右三格', desc: '3 直欄', icon: <Columns3 size={14} /> },
+  { value: 'split-3h', label: '上下三格', desc: '3 橫列', icon: <Rows3 size={14} /> },
+  { value: 'grid-1-2', label: '三格拼貼', desc: '1大2小', icon: <LayoutPanelLeft size={14} /> },
   { value: 'grid-2x2', label: '四宮格', desc: '2×2', icon: <Grid2x2 size={14} /> },
   { value: 'grid-3x3', label: '九宮格', desc: '3×3', icon: <Grid3x3 size={14} /> },
 ];
@@ -175,11 +181,13 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   const cells = layout !== 'single' ? ensureCellsArray(clip, cellCount) : [];
   const activeCell = cells[activeCellIdx] ?? null;
   const gridColsClass =
-    layout === 'split-h'
+    layout === 'split-h' || layout === 'split-3h'
       ? 'collage-slots-1col'
-      : layout === 'grid-3x3'
+      : layout === 'grid-3x3' || layout === 'split-3v'
         ? 'collage-slots-3col'
-        : 'collage-slots-2col';
+        : layout === 'grid-1-2'
+          ? 'collage-slots-1-2'
+          : 'collage-slots-2col';
 
   return (
     <div className="inspector-section">

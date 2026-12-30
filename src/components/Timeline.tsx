@@ -256,7 +256,11 @@ export const Timeline: React.FC<TimelineProps> = ({
                                 ? '9格'
                                 : clip.collageLayout === 'grid-2x2'
                                   ? '4格'
-                                  : '雙格'}
+                                  : clip.collageLayout === 'split-3v' ||
+                                      clip.collageLayout === 'split-3h' ||
+                                      clip.collageLayout === 'grid-1-2'
+                                    ? '3格'
+                                    : '雙格'}
                             </span>
                           )}
                           {clip.caption.text.trim() && (

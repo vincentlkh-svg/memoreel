@@ -18,7 +18,17 @@ export interface KenBurnsCustomConfig {
   endY: number; // -100 .. +100
 }
 
-export type CollageLayout = 'single' | 'split-v' | 'split-h' | 'grid-2x2' | 'grid-3x3';
+export type CollageLayout =
+  | 'single'
+  | 'split-v'
+  | 'split-h'
+  | 'split-3v'
+  | 'split-3h'
+  | 'grid-1-2'
+  | 'grid-2x2'
+  | 'grid-3x3';
+
+export type CollageBgMode = 'preset' | 'blur';
 
 export interface CollageCell {
   assetId: string;
@@ -29,6 +39,16 @@ export interface CollageCell {
 }
 
 export type BackgroundPreset =
+  // Themed patterned scene backgrounds (8)
+  | 'birthday-cake'
+  | 'sunny-beach'
+  | 'snowfall'
+  | 'sakura-bloom'
+  | 'starry-night'
+  | 'autumn-leaves'
+  | 'floral-wedding'
+  | 'coffee-cafe'
+  // Minimalist & paper texture backgrounds (10)
   | 'warm-paper'
   | 'pure-white'
   | 'soft-charcoal'
@@ -53,7 +73,6 @@ export type CaptionGridPosition =
   | 'bottom-center'
   | 'bottom-right';
 
-// Legacy aliases ('top' | 'center' | 'bottom') remain accepted for backward compatibility
 export type CaptionPosition = CaptionGridPosition | 'top' | 'center' | 'bottom';
 
 export type CaptionAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter';
@@ -97,24 +116,25 @@ export interface ClipItem {
   assetId: string;
   type: 'image' | 'video';
   name: string;
-  duration: number; // active duration in seconds (for video: trimEnd - trimStart)
-  sourceDuration?: number; // original video duration
+  duration: number;
+  sourceDuration?: number;
   trimStart: number;
   trimEnd: number;
   fitMode: FitMode;
   backgroundPreset?: BackgroundPreset;
-  // Multi-photo collage settings (optional; defaults to 'single')
+  // Multi-photo collage settings
   collageLayout?: CollageLayout;
+  collageBgMode?: CollageBgMode;
   collageCells?: Array<CollageCell | null>;
-  collageGap?: number; // 0..24 px on 1080 reference
-  collageRadius?: number; // 0..28 px on 1080 reference
+  collageGap?: number;
+  collageRadius?: number;
   kenBurns: KenBurnsType;
   kenBurnsCustom?: KenBurnsCustomConfig;
   filter: ColorFilter;
   muted: boolean;
-  volume: number; // 0..1
+  volume: number;
   transitionOut: TransitionType;
-  transitionDuration: number; // 0.3..1.5s
+  transitionDuration: number;
   caption: CaptionConfig;
   takenAt?: number;
   gps?: GpsCoords;
@@ -235,6 +255,10 @@ export function getCollageCellCount(layout?: CollageLayout): number {
     case 'split-v':
     case 'split-h':
       return 2;
+    case 'split-3v':
+    case 'split-3h':
+    case 'grid-1-2':
+      return 3;
     case 'grid-2x2':
       return 4;
     case 'grid-3x3':
@@ -267,68 +291,147 @@ export function normalizeCaptionPosition(pos: CaptionPosition): CaptionGridPosit
 export interface BackgroundPresetMeta {
   id: BackgroundPreset;
   label: string;
+  category: 'scene' | 'minimal';
+  icon?: string;
   swatchCss: string;
   isDark: boolean;
 }
 
 export const BACKGROUND_PRESETS: BackgroundPresetMeta[] = [
+  // Themed patterned scenes (8)
+  {
+    id: 'birthday-cake',
+    label: '生日蛋糕',
+    category: 'scene',
+    icon: '🎂',
+    swatchCss: 'linear-gradient(135deg, #FFF0F3 0%, #FFE0CC 60%, #FFD1DC 100%)',
+    isDark: false,
+  },
+  {
+    id: 'sunny-beach',
+    label: '陽光海灘',
+    category: 'scene',
+    icon: '🏖️',
+    swatchCss: 'linear-gradient(180deg, #BAE6FD 0%, #38BDF8 55%, #FDE68A 100%)',
+    isDark: false,
+  },
+  {
+    id: 'snowfall',
+    label: '冬日飄雪',
+    category: 'scene',
+    icon: '❄️',
+    swatchCss: 'linear-gradient(180deg, #0F2544 0%, #1E4068 65%, #60A5FA 100%)',
+    isDark: true,
+  },
+  {
+    id: 'sakura-bloom',
+    label: '春日櫻花',
+    category: 'scene',
+    icon: '🌸',
+    swatchCss: 'linear-gradient(135deg, #FFF1F5 0%, #FFD6E7 55%, #FBCFE8 100%)',
+    isDark: false,
+  },
+  {
+    id: 'starry-night',
+    label: '星空夜語',
+    category: 'scene',
+    icon: '✨',
+    swatchCss: 'linear-gradient(180deg, #0B132B 0%, #1C2541 60%, #3A506B 100%)',
+    isDark: true,
+  },
+  {
+    id: 'autumn-leaves',
+    label: '秋日楓葉',
+    category: 'scene',
+    icon: '🍁',
+    swatchCss: 'linear-gradient(135deg, #FEF3C7 0%, #FCD39D 55%, #F5A97F 100%)',
+    isDark: false,
+  },
+  {
+    id: 'floral-wedding',
+    label: '浪漫花語',
+    category: 'scene',
+    icon: '💐',
+    swatchCss: 'linear-gradient(135deg, #FDFBF7 0%, #F8E8EE 55%, #EFE6DC 100%)',
+    isDark: false,
+  },
+  {
+    id: 'coffee-cafe',
+    label: '咖啡慢時光',
+    category: 'scene',
+    icon: '☕',
+    swatchCss: 'linear-gradient(135deg, #F6EDE4 0%, #E7D4C0 100%)',
+    isDark: false,
+  },
+
+  // Minimalist & classic textures (10)
   {
     id: 'warm-paper',
     label: '米白相紙',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #F9F6F0 0%, #EFE9DC 100%)',
     isDark: false,
   },
   {
     id: 'pure-white',
     label: '極簡純白',
+    category: 'minimal',
     swatchCss: '#FFFFFF',
     isDark: false,
   },
   {
     id: 'soft-charcoal',
     label: '深邃炭黑',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #222630 0%, #0F1117 100%)',
     isDark: true,
   },
   {
     id: 'sunset-glow',
     label: '落日暖橘',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #FDE4CC 0%, #F7BFA9 55%, #ECA1A7 100%)',
     isDark: false,
   },
   {
     id: 'sky-breeze',
     label: '晴空微藍',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #E0F2FE 0%, #DBEAFE 55%, #E0E7FF 100%)',
     isDark: false,
   },
   {
     id: 'mint-sage',
     label: '森系薄荷',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 55%, #DDF4F7 100%)',
     isDark: false,
   },
   {
     id: 'lavender-mist',
     label: '柔霧薰衣草',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #F3E8FF 0%, #FCE7F3 55%, #FFF1F2 100%)',
     isDark: false,
   },
   {
     id: 'kraft-journal',
     label: '牛皮手帳',
+    category: 'minimal',
     swatchCss: 'linear-gradient(135deg, #E3CFAF 0%, #CEB38B 100%)',
     isDark: false,
   },
   {
     id: 'film-strip',
     label: '復古菲林',
+    category: 'minimal',
     swatchCss: 'repeating-linear-gradient(90deg, #17191E 0 12px, #2B2F3A 12px 16px)',
     isDark: true,
   },
   {
     id: 'linen-dots',
     label: '波點相簿',
+    category: 'minimal',
     swatchCss: 'radial-gradient(#D4C8B8 1.4px, #FAF7F2 1.4px) 0 0 / 8px 8px',
     isDark: false,
   },
