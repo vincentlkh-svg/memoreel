@@ -96,6 +96,7 @@ export type CaptionPosition = CaptionGridPosition | 'top' | 'center' | 'bottom';
 
 export type CaptionAnimation = 'none' | 'fade' | 'slide-up' | 'typewriter';
 export type CaptionFont = 'sans' | 'serif' | 'rounded' | 'handwriting';
+export type CaptionTextAlign = 'left' | 'center' | 'right';
 
 export type CaptionBgStyle =
   | 'pill'
@@ -142,10 +143,12 @@ export interface GpsCoords {
 export interface CaptionConfig {
   text: string;
   font: CaptionFont;
+  textAlign?: CaptionTextAlign;
   fontSize: number; // 16..120 on 1080 reference
   color: string;
   bgStyle: CaptionBgStyle;
   ornament?: CaptionOrnament;
+  ornamentColor?: string;
   position: CaptionPosition;
   offsetX?: number; // -35 .. +35 (% of canvas width)
   offsetY?: number; // -35 .. +35 (% of canvas height)
@@ -158,10 +161,12 @@ export interface ExtraCaptionItem {
   id: string;
   text: string;
   font: CaptionFont;
+  textAlign?: CaptionTextAlign;
   fontSize: number;
   color: string;
   bgStyle: CaptionBgStyle;
   ornament?: CaptionOrnament;
+  ornamentColor?: string;
   position: CaptionPosition;
   offsetX?: number;
   offsetY?: number;
@@ -298,10 +303,12 @@ export const DEFAULT_KEN_BURNS_CUSTOM: KenBurnsCustomConfig = {
 export const DEFAULT_CAPTION: CaptionConfig = {
   text: '',
   font: 'sans',
+  textAlign: 'center',
   fontSize: 42,
   color: '#FFFFFF',
   bgStyle: 'pill',
   ornament: 'none',
+  ornamentColor: undefined,
   position: 'bottom-center',
   offsetX: 0,
   offsetY: 0,
@@ -316,10 +323,12 @@ export function getClipCaptions(clip: ClipItem): Array<ExtraCaptionItem> {
       id: 'primary',
       text: clip.caption.text,
       font: clip.caption.font,
+      textAlign: clip.caption.textAlign,
       fontSize: clip.caption.fontSize,
       color: clip.caption.color,
       bgStyle: clip.caption.bgStyle,
       ornament: clip.caption.ornament ?? 'none',
+      ornamentColor: clip.caption.ornamentColor,
       position: clip.caption.position,
       offsetX: clip.caption.offsetX ?? 0,
       offsetY: clip.caption.offsetY ?? 0,

@@ -1,5 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Calendar,
   Copy,
   MapPin,
@@ -18,6 +21,7 @@ import type {
   CaptionFont,
   CaptionGridPosition,
   CaptionOrnament,
+  CaptionTextAlign,
   ClipItem,
   ExtraCaptionItem,
 } from '../types';
@@ -74,6 +78,16 @@ const FONT_OPTIONS: Array<{ value: CaptionFont; label: string }> = [
   { value: 'handwriting', label: '文青手寫' },
 ];
 
+const TEXT_ALIGN_OPTIONS: Array<{
+  value: CaptionTextAlign;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { value: 'left', label: '靠左拍齊', icon: <AlignLeft size={12} /> },
+  { value: 'center', label: '置中對齊', icon: <AlignCenter size={12} /> },
+  { value: 'right', label: '靠右拍齊', icon: <AlignRight size={12} /> },
+];
+
 const FONT_SIZE_PRESETS: Array<{ label: string; size: number }> = [
   { label: '細', size: 24 },
   { label: '中', size: 40 },
@@ -82,7 +96,39 @@ const FONT_SIZE_PRESETS: Array<{ label: string; size: number }> = [
   { label: '巨幅', size: 104 },
 ];
 
-const COLOR_SWATCHES = ['#FFFFFF', '#FEF3C7', '#FDE68A', '#111827', '#1E3A8A', '#F43F5E'];
+const COLOR_SWATCHES: Array<{ hex: string; label: string }> = [
+  { hex: '#FFFFFF', label: '純白' },
+  { hex: '#F1F5F9', label: '霧白' },
+  { hex: '#FEF3C7', label: '暖米' },
+  { hex: '#FDE047', label: '陽光黃' },
+  { hex: '#FDBA74', label: '蜜桃橘' },
+  { hex: '#FB7185', label: '珊瑚粉' },
+  { hex: '#F43F5E', label: '玫瑰紅' },
+  { hex: '#F9A8D4', label: '櫻花粉' },
+  { hex: '#C084FC', label: '薰衣草' },
+  { hex: '#7C3AED', label: '典雅紫' },
+  { hex: '#38BDF8', label: '晴空藍' },
+  { hex: '#2563EB', label: '寶石藍' },
+  { hex: '#34D399', label: '薄荷綠' },
+  { hex: '#059669', label: '森林綠' },
+  { hex: '#78350F', label: '焦糖棕' },
+  { hex: '#111827', label: '深墨黑' },
+];
+
+const ORNAMENT_COLOR_SWATCHES: Array<{ hex: string; label: string }> = [
+  { hex: '#FDE047', label: '金色星光' },
+  { hex: '#F59E0B', label: '琥珀金' },
+  { hex: '#FB7185', label: '玫瑰粉' },
+  { hex: '#F43F5E', label: '熱情紅' },
+  { hex: '#F9A8D4', label: '櫻花粉' },
+  { hex: '#C084FC', label: '薰衣草紫' },
+  { hex: '#38BDF8', label: '晴空藍' },
+  { hex: '#34D399', label: '薄荷綠' },
+  { hex: '#059669', label: '森葉綠' },
+  { hex: '#FFFFFF', label: '純白' },
+  { hex: '#92400E', label: '復古棕' },
+  { hex: '#111827', label: '深墨黑' },
+];
 
 export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
   clip,
@@ -155,10 +201,12 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
       id: newId,
       text: `回憶標籤 ${captions.length + 1}`,
       font: 'rounded',
+      textAlign: 'center',
       fontSize: 36,
       color: '#FFFFFF',
       bgStyle: nextStyles[(captions.length - 1) % nextStyles.length],
       ornament: 'sparkles',
+      ornamentColor: undefined,
       position: nextPos,
       offsetX: 0,
       offsetY: 0,
@@ -199,10 +247,12 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
               ...c.caption,
               text: first.text,
               font: first.font,
+              textAlign: first.textAlign ?? 'center',
               fontSize: first.fontSize,
               color: first.color,
               bgStyle: first.bgStyle,
               ornament: first.ornament ?? 'none',
+              ornamentColor: first.ornamentColor,
               position: first.position,
               offsetX: first.offsetX ?? 0,
               offsetY: first.offsetY ?? 0,
@@ -224,11 +274,15 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
   };
 
   const gridPos = normalizeCaptionPosition(activeCaption.position);
+  const gridCol = gridPos.split('-')[1] as CaptionTextAlign;
+  const activeTextAlign: CaptionTextAlign = activeCaption.textAlign ?? gridCol;
   const offsetX = activeCaption.offsetX ?? 0;
   const offsetY = activeCaption.offsetY ?? 0;
   const artStyleLabel =
     ART_STYLE_OPTIONS.find((o) => o.value === activeCaption.bgStyle)?.label ?? '半透黑膠囊';
   const fontLabel = FONT_OPTIONS.find((o) => o.value === activeCaption.font)?.label ?? '思源黑體';
+  const alignLabel =
+    TEXT_ALIGN_OPTIONS.find((o) => o.value === activeTextAlign)?.label ?? '置中對齊';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -323,6 +377,7 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         <textarea
           id="input-caption-text"
           className="textarea-control"
+          style={{ textAlign: activeTextAlign }}
           placeholder="輸入想留下的回憶文字（支援換行）..."
           value={activeCaption.text}
           onChange={(e) => patchActiveCaption({ text: e.target.value })}
@@ -427,7 +482,7 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         </div>
       </div>
 
-      {/* Sub-Accordion 1: Artistic Design Styles & Ornaments */}
+      {/* Sub-Accordion 1: Artistic Design Styles, Ornaments & Ornament Color */}
       <AccordionSection
         id="acc-caption-art"
         variant="sub"
@@ -470,6 +525,56 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
             </button>
           ))}
         </div>
+
+        {(activeCaption.ornament ?? 'none') !== 'none' && (
+          <div style={{ marginTop: 10 }} id="panel-ornament-color">
+            <div className="field-label" style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 11.5 }}>裝飾元素顏色</span>
+              {activeCaption.ornamentColor && (
+                <button
+                  id="btn-orn-color-auto"
+                  type="button"
+                  className="chip-btn"
+                  style={{ padding: '2px 7px', fontSize: 10.5 }}
+                  onClick={() => patchActiveCaption({ ornamentColor: undefined })}
+                >
+                  恢復自動配色
+                </button>
+              )}
+            </div>
+            <div className="color-swatches">
+              <button
+                type="button"
+                className={`chip-btn ${!activeCaption.ornamentColor ? 'active' : ''}`}
+                style={{ padding: '2px 7px', fontSize: 11, height: 24 }}
+                onClick={() => patchActiveCaption({ ornamentColor: undefined })}
+              >
+                自動
+              </button>
+              {ORNAMENT_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.hex}
+                  type="button"
+                  title={sw.label}
+                  className={`color-swatch ${
+                    activeCaption.ornamentColor?.toUpperCase() === sw.hex ? 'active' : ''
+                  }`}
+                  style={{ background: sw.hex }}
+                  onClick={() => patchActiveCaption({ ornamentColor: sw.hex })}
+                />
+              ))}
+              <label className="color-custom-picker" title="自訂裝飾顏色">
+                <input
+                  id="input-orn-color-custom"
+                  type="color"
+                  value={activeCaption.ornamentColor ?? '#FDE047'}
+                  onChange={(e) => patchActiveCaption({ ornamentColor: e.target.value })}
+                />
+                自訂
+              </label>
+            </div>
+          </div>
+        )}
       </AccordionSection>
 
       {/* Sub-Accordion 2: 9-Grid Position & Fine-Tune Offsets */}
@@ -555,13 +660,13 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         </div>
       </AccordionSection>
 
-      {/* Sub-Accordion 3: Font Family, Color & Animation */}
+      {/* Sub-Accordion 3: Font Family, Text Alignment, Color & Animation */}
       <AccordionSection
         id="acc-caption-typo"
         variant="sub"
-        title="字體風格、顏色與動畫"
+        title="字體、對齊、顏色與動畫"
         icon={<Palette size={13} />}
-        summary={fontLabel}
+        summary={`${fontLabel} · ${alignLabel}`}
         isOpen={openTypo}
         onToggle={() => setOpenTypo((v) => !v)}
       >
@@ -585,6 +690,59 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
         </div>
 
         <div className="field-label" style={{ marginTop: 12, marginBottom: 6 }}>
+          <span style={{ fontSize: 11.5 }}>文字對齊方式</span>
+        </div>
+        <div className="option-grid-3" id="panel-caption-align">
+          {TEXT_ALIGN_OPTIONS.map((al) => (
+            <button
+              key={al.value}
+              id={`btn-cap-align-${al.value}`}
+              type="button"
+              className={`option-pill ${activeTextAlign === al.value ? 'active' : ''}`}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                fontSize: 11,
+                padding: '6px 4px',
+              }}
+              onClick={() => patchActiveCaption({ textAlign: al.value })}
+            >
+              {al.icon}
+              {al.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="field-label" style={{ marginTop: 12, marginBottom: 6 }}>
+          <span style={{ fontSize: 11.5 }}>文字顏色</span>
+        </div>
+        <div className="color-swatches" id="panel-caption-colors">
+          {COLOR_SWATCHES.map((sw) => (
+            <button
+              key={sw.hex}
+              type="button"
+              title={sw.label}
+              className={`color-swatch ${
+                activeCaption.color.toUpperCase() === sw.hex ? 'active' : ''
+              }`}
+              style={{ background: sw.hex }}
+              onClick={() => patchActiveCaption({ color: sw.hex })}
+            />
+          ))}
+          <label className="color-custom-picker" title="自訂文字顏色">
+            <input
+              id="input-caption-color-custom"
+              type="color"
+              value={activeCaption.color}
+              onChange={(e) => patchActiveCaption({ color: e.target.value })}
+            />
+            自訂
+          </label>
+        </div>
+
+        <div className="field-label" style={{ marginTop: 12, marginBottom: 6 }}>
           <span style={{ fontSize: 11.5 }}>字幕動畫</span>
         </div>
         <div className="option-grid-2">
@@ -604,21 +762,6 @@ export const CaptionEditorSection: React.FC<CaptionEditorSectionProps> = ({
             >
               {label}
             </button>
-          ))}
-        </div>
-
-        <div className="field-label" style={{ marginTop: 12 }}>
-          <span style={{ fontSize: 11.5 }}>文字顏色</span>
-        </div>
-        <div className="color-swatches">
-          {COLOR_SWATCHES.map((hex) => (
-            <button
-              key={hex}
-              type="button"
-              className={`color-swatch ${activeCaption.color === hex ? 'active' : ''}`}
-              style={{ background: hex }}
-              onClick={() => patchActiveCaption({ color: hex })}
-            />
           ))}
         </div>
       </AccordionSection>

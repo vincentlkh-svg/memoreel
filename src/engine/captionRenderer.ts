@@ -146,14 +146,16 @@ function drawCaptionOrnament(
   bgW: number,
   bgH: number,
   refUnit: number,
-  accentColor: string
+  accentColor: string,
+  customColor?: string
 ) {
   if (ornament === 'none') return;
   const cy = bgY + bgH / 2;
+  const override = customColor?.trim() || undefined;
 
   switch (ornament) {
     case 'sparkles': {
-      const col = accentColor === '#111827' ? '#D97706' : '#FDE047';
+      const col = override ?? (accentColor === '#111827' ? '#D97706' : '#FDE047');
       drawSparkle(ctx, bgX - 18 * refUnit, cy - 10 * refUnit, 14 * refUnit, col);
       drawSparkle(ctx, bgX - 6 * refUnit, cy + 12 * refUnit, 8 * refUnit, col);
       drawSparkle(ctx, bgX + bgW + 18 * refUnit, cy + 6 * refUnit, 14 * refUnit, col);
@@ -161,14 +163,17 @@ function drawCaptionOrnament(
       break;
     }
     case 'hearts': {
-      const col = '#FB7185';
+      const col = override ?? '#FB7185';
       drawHeart(ctx, bgX - 18 * refUnit, cy - 2 * refUnit, 18 * refUnit, col);
       drawHeart(ctx, bgX + bgW + 18 * refUnit, cy - 2 * refUnit, 18 * refUnit, col);
-      drawHeart(ctx, bgX + bgW + 2 * refUnit, bgY - 6 * refUnit, 11 * refUnit, '#FDA4AF');
+      ctx.save();
+      if (override) ctx.globalAlpha *= 0.72;
+      drawHeart(ctx, bgX + bgW + 2 * refUnit, bgY - 6 * refUnit, 11 * refUnit, override ?? '#FDA4AF');
+      ctx.restore();
       break;
     }
     case 'laurel': {
-      const col = accentColor === '#111827' ? '#059669' : '#A7F3D0';
+      const col = override ?? (accentColor === '#111827' ? '#059669' : '#A7F3D0');
       const s = Math.min(46 * refUnit, bgH * 0.72);
       drawLaurelSprig(ctx, bgX - 10 * refUnit, cy, s, 1, col);
       drawLaurelSprig(ctx, bgX + bgW + 10 * refUnit, cy, s, -1, col);
@@ -178,7 +183,8 @@ function drawCaptionOrnament(
       ctx.save();
       const qSize = Math.max(24, Math.round(54 * refUnit));
       ctx.font = `700 ${qSize}px Georgia, "Noto Serif TC", serif`;
-      ctx.fillStyle = accentColor === '#111827' ? 'rgba(17,24,39,0.5)' : 'rgba(255,255,255,0.78)';
+      ctx.fillStyle =
+        override ?? (accentColor === '#111827' ? 'rgba(17,24,39,0.5)' : 'rgba(255,255,255,0.78)');
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('❝', bgX - 12 * refUnit, bgY + 12 * refUnit);
@@ -188,7 +194,7 @@ function drawCaptionOrnament(
     }
     case 'underline': {
       ctx.save();
-      ctx.strokeStyle = accentColor === '#111827' ? '#E06B4F' : '#FDE047';
+      ctx.strokeStyle = override ?? (accentColor === '#111827' ? '#E06B4F' : '#FDE047');
       ctx.lineWidth = Math.max(2, 4 * refUnit);
       ctx.lineCap = 'round';
       const y = bgY + bgH + 8 * refUnit;
@@ -209,7 +215,7 @@ function drawCaptionOrnament(
       break;
     }
     case 'stars': {
-      const col = accentColor === '#111827' ? '#F59E0B' : '#FDE047';
+      const col = override ?? (accentColor === '#111827' ? '#F59E0B' : '#FDE047');
       drawFivePointStar(ctx, bgX - 18 * refUnit, cy, 12 * refUnit, col);
       drawFivePointStar(ctx, bgX + bgW + 18 * refUnit, cy, 12 * refUnit, col);
       drawFivePointStar(ctx, bgX + bgW * 0.5, bgY - 12 * refUnit, 9 * refUnit, col);
@@ -551,7 +557,17 @@ export function drawCaptionItem(
 
   // Draw optional vector ornament around caption
   if (caption.ornament && caption.ornament !== 'none') {
-    drawCaptionOrnament(ctx, caption.ornament, bgX, bgY, bgW, bgH, refUnit, resolvedTextColor);
+    drawCaptionOrnament(
+      ctx,
+      caption.ornament,
+      bgX,
+      bgY,
+      bgW,
+      bgH,
+      refUnit,
+      resolvedTextColor,
+      caption.ornamentColor
+    );
   }
 
   // Text shadow for cinema/neon styles
@@ -566,11 +582,12 @@ export function drawCaptionItem(
 
   ctx.fillStyle = resolvedTextColor;
 
+  const resolvedAlign = caption.textAlign ?? col;
   let textAnchorX = bgX + bgW / 2;
-  if (col === 'left') {
+  if (resolvedAlign === 'left') {
     ctx.textAlign = 'left';
     textAnchorX = bgX + padX;
-  } else if (col === 'right') {
+  } else if (resolvedAlign === 'right') {
     ctx.textAlign = 'right';
     textAnchorX = bgX + bgW - padX;
   } else {

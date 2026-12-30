@@ -1088,8 +1088,9 @@ button:disabled {
 
 .color-swatches {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
 }
 
 .color-swatch {
@@ -1098,11 +1099,52 @@ button:disabled {
   border-radius: 50%;
   border: 2px solid var(--border-strong);
   transition: transform 0.12s ease, box-shadow 0.12s ease;
+  flex-shrink: 0;
 }
 
 .color-swatch.active {
   transform: scale(1.12);
   box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent);
+}
+
+.color-custom-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-surface);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.color-custom-picker:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.color-custom-picker input[type="color"] {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-custom-picker input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-custom-picker input[type="color"]::-webkit-color-swatch {
+  border: 1px solid rgba(15, 23, 42, 0.2);
+  border-radius: 50%;
 }
 
 /* ==================== TIMELINE ==================== */
