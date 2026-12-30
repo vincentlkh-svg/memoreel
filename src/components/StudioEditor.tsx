@@ -8,6 +8,7 @@ import {
 import type {
   AspectRatio,
   AudioTrackConfig,
+  BackgroundPreset,
   BuiltinTrackId,
   ClipItem,
   ColorFilter,
@@ -15,6 +16,7 @@ import type {
   SelectionTarget,
   TransitionType,
 } from '../types';
+import { getClipAssetIds } from '../types';
 import { saveAsset, saveProject } from '../db/storage';
 import { MediaSourceCache } from '../engine/mediaCache';
 import { FrameCompositor } from '../engine/renderer';
@@ -24,7 +26,7 @@ import {
   renderBuiltinTrackBuffer,
 } from '../engine/musicSynth';
 import { LiveAudioController, resolveAudioTrackBuffer } from '../engine/audioEngine';
-import { extractAudioDuration, ingestMediaFile } from '../utils/media';
+import { extractAudioDuration, ingestImageAssetOnly, ingestMediaFile } from '../utils/media';
 import { computeTimelineLayout, resolveActiveFrame } from '../utils/timeline';
 import { clamp, generateId, getCanvasDimensions } from '../utils/format';
 import { MediaSidebar } from './MediaSidebar';
@@ -114,13 +116,15 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     return () => window.clearTimeout(timer);
   }, [project]);
 
-  // Load lightweight thumbnails for all clips
+  // Load lightweight thumbnails for all clips and collage cells
   useEffect(() => {
     let active = true;
     const cache = mediaCacheRef.current!;
-    const missing = project.clips
-      .map((c) => c.assetId)
-      .filter((id) => !thumbUrls[id]);
+    const allIds = new Set<string>();
+    for (const c of project.clips) {
+      for (const id of getClipAssetIds(c)) allIds.add(id);
+    }
+    const missing = Array.from(allIds).filter((id) => !thumbUrls[id]);
 
     if (missing.length === 0) return;
     void (async () => {
@@ -183,19 +187,24 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
       const frameState = resolveActiveFrame(curLayout, t);
       const cache = mediaCacheRef.current!;
 
-      // Prefetch sliding window (current + next 2 clips)
+      // Prefetch sliding window (including all collage cell assets)
       if (frameState.primary) {
         const idx = frameState.primary.slot.index;
-        const windowIds = curLayout.slots
-          .slice(Math.max(0, idx - 1), Math.min(curLayout.slots.length, idx + 3))
-          .map((s) => s.clip.assetId);
+        const windowIds: string[] = [];
+        for (const s of curLayout.slots.slice(Math.max(0, idx - 1), Math.min(curLayout.slots.length, idx + 3))) {
+          windowIds.push(...getClipAssetIds(s.clip));
+        }
         cache.prefetchWindow(windowIds);
       }
 
-      // Ensure visible assets are ready
-      const activeIds: string[] = [];
-      if (frameState.primary) activeIds.push(frameState.primary.slot.clip.assetId);
-      if (frameState.incoming) activeIds.push(frameState.incoming.slot.clip.assetId);
+      // Ensure all visible single or collage assets are ready
+      const activeIds = new Set<string>();
+      if (frameState.primary) {
+        for (const id of getClipAssetIds(frameState.primary.slot.clip)) activeIds.add(id);
+      }
+      if (frameState.incoming) {
+        for (const id of getClipAssetIds(frameState.incoming.slot.clip)) activeIds.add(id);
+      }
 
       for (const id of activeIds) {
         if (!cache.getSync(id)) {
@@ -449,6 +458,35 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
         ? safeEnd
         : slot.start + clamp(progress, 0, 1) * slot.duration;
     setCurrentTime(clamp(target, 0, Math.max(0, layoutRef.current.totalDuration)));
+  };
+
+  const handleUploadCollageImages = async (
+    files: FileList | File[]
+  ): Promise<Array<{ assetId: string; name: string }>> => {
+    const arr = Array.from(files);
+    const results: Array<{ assetId: string; name: string }> = [];
+    const newThumbs: Record<string, string> = {};
+    for (const file of arr) {
+      try {
+        const { asset, thumbDataUrl } = await ingestImageAssetOnly(project.id, file);
+        results.push({ assetId: asset.id, name: asset.name.replace(/\.[^.]+$/, '') });
+        newThumbs[asset.id] = thumbDataUrl;
+      } catch (err) {
+        onNotify(err instanceof Error ? err.message : `無法讀取 ${file.name}`);
+      }
+    }
+    if (Object.keys(newThumbs).length > 0) {
+      setThumbUrls((prev) => ({ ...prev, ...newThumbs }));
+    }
+    return results;
+  };
+
+  const handleApplyBackgroundToAll = (preset: BackgroundPreset) => {
+    setProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) => ({ ...c, backgroundPreset: preset })),
+    }));
+    onNotify('已將預設背景套用至全部片段');
   };
 
   const handleUpdateClip = (clipId: string, updater: (clip: ClipItem) => ClipItem) => {
@@ -759,6 +797,8 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onMoveClip={handleMoveClip}
           onDeleteClip={handleDeleteClip}
           onPreviewClipProgress={handlePreviewClipProgress}
+          onUploadCollageImages={handleUploadCollageImages}
+          onApplyBackgroundToAll={handleApplyBackgroundToAll}
           onApplyTransitionToAll={handleApplyTransitionToAll}
           onUpdateAudio={(updater) =>
             setProject((prev) =>

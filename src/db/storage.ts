@@ -108,6 +108,9 @@ export async function duplicateProject(sourceId: string): Promise<ProjectData | 
       ...structuredClone(c),
       id: generateId('clip'),
       assetId: assetIdMap.get(c.assetId) ?? c.assetId,
+      collageCells: c.collageCells?.map((cell) =>
+        cell ? { ...cell, assetId: assetIdMap.get(cell.assetId) ?? cell.assetId } : null
+      ),
     })),
     audioTrack: source.audioTrack
       ? {
@@ -245,6 +248,8 @@ export async function exportProjectBackup(projectId: string): Promise<Blob> {
       height: asset.height,
       duration: asset.duration,
       takenAt: asset.takenAt,
+      gps: asset.gps,
+      locationName: asset.locationName,
       size: asset.size,
       createdAt: asset.createdAt,
       dataUrl: await blobToDataUrl(asset.blob),
@@ -291,6 +296,8 @@ export async function importProjectBackup(file: File): Promise<ProjectData> {
       height: rawAsset.height,
       duration: rawAsset.duration,
       takenAt: rawAsset.takenAt,
+      gps: rawAsset.gps,
+      locationName: rawAsset.locationName,
       size: blob.size,
       createdAt: rawAsset.createdAt || Date.now(),
     });
@@ -305,6 +312,9 @@ export async function importProjectBackup(file: File): Promise<ProjectData> {
       ...c,
       id: generateId('clip'),
       assetId: assetIdMap.get(c.assetId) ?? c.assetId,
+      collageCells: c.collageCells?.map((cell) =>
+        cell ? { ...cell, assetId: assetIdMap.get(cell.assetId) ?? cell.assetId } : null
+      ),
     })),
     audioTrack: srcProject.audioTrack
       ? {

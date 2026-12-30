@@ -18,6 +18,28 @@ export interface KenBurnsCustomConfig {
   endY: number; // -100 .. +100
 }
 
+export type CollageLayout = 'single' | 'split-v' | 'split-h' | 'grid-2x2' | 'grid-3x3';
+
+export interface CollageCell {
+  assetId: string;
+  name?: string;
+  kenBurns: KenBurnsType;
+  kenBurnsCustom?: KenBurnsCustomConfig;
+  fitMode?: 'cover' | 'contain';
+}
+
+export type BackgroundPreset =
+  | 'warm-paper'
+  | 'pure-white'
+  | 'soft-charcoal'
+  | 'sunset-glow'
+  | 'sky-breeze'
+  | 'mint-sage'
+  | 'lavender-mist'
+  | 'kraft-journal'
+  | 'film-strip'
+  | 'linen-dots';
+
 export type TransitionType = 'none' | 'fade' | 'black' | 'slide-left' | 'zoom' | 'blur';
 
 export type CaptionGridPosition =
@@ -80,6 +102,12 @@ export interface ClipItem {
   trimStart: number;
   trimEnd: number;
   fitMode: FitMode;
+  backgroundPreset?: BackgroundPreset;
+  // Multi-photo collage settings (optional; defaults to 'single')
+  collageLayout?: CollageLayout;
+  collageCells?: Array<CollageCell | null>;
+  collageGap?: number; // 0..24 px on 1080 reference
+  collageRadius?: number; // 0..28 px on 1080 reference
   kenBurns: KenBurnsType;
   kenBurnsCustom?: KenBurnsCustomConfig;
   filter: ColorFilter;
@@ -102,13 +130,13 @@ export interface AudioTrackConfig {
   assetId?: string;
   name: string;
   duration: number;
-  startOffset: number; // timeline start in seconds
-  trimStart: number; // offset inside audio source
-  trimEnd: number; // end inside audio source
+  startOffset: number;
+  trimStart: number;
+  trimEnd: number;
   loop: boolean;
-  volume: number; // 0..1
-  fadeIn: number; // 0..5s
-  fadeOut: number; // 0..5s
+  volume: number;
+  fadeIn: number;
+  fadeOut: number;
   duckOnVideoAudio: boolean;
 }
 
@@ -202,12 +230,109 @@ export const DEFAULT_CAPTION: CaptionConfig = {
   showLocationBadge: false,
 };
 
+export function getCollageCellCount(layout?: CollageLayout): number {
+  switch (layout) {
+    case 'split-v':
+    case 'split-h':
+      return 2;
+    case 'grid-2x2':
+      return 4;
+    case 'grid-3x3':
+      return 9;
+    default:
+      return 1;
+  }
+}
+
+export function getClipAssetIds(clip: ClipItem): string[] {
+  const ids = new Set<string>();
+  if (clip.assetId) ids.add(clip.assetId);
+  if (clip.collageLayout && clip.collageLayout !== 'single' && clip.collageCells) {
+    const count = getCollageCellCount(clip.collageLayout);
+    for (let i = 0; i < count; i++) {
+      const cell = clip.collageCells[i];
+      if (cell?.assetId) ids.add(cell.assetId);
+    }
+  }
+  return Array.from(ids);
+}
+
 export function normalizeCaptionPosition(pos: CaptionPosition): CaptionGridPosition {
   if (pos === 'top') return 'top-center';
   if (pos === 'center') return 'middle-center';
   if (pos === 'bottom') return 'bottom-center';
   return pos;
 }
+
+export interface BackgroundPresetMeta {
+  id: BackgroundPreset;
+  label: string;
+  swatchCss: string;
+  isDark: boolean;
+}
+
+export const BACKGROUND_PRESETS: BackgroundPresetMeta[] = [
+  {
+    id: 'warm-paper',
+    label: '米白相紙',
+    swatchCss: 'linear-gradient(135deg, #F9F6F0 0%, #EFE9DC 100%)',
+    isDark: false,
+  },
+  {
+    id: 'pure-white',
+    label: '極簡純白',
+    swatchCss: '#FFFFFF',
+    isDark: false,
+  },
+  {
+    id: 'soft-charcoal',
+    label: '深邃炭黑',
+    swatchCss: 'linear-gradient(135deg, #222630 0%, #0F1117 100%)',
+    isDark: true,
+  },
+  {
+    id: 'sunset-glow',
+    label: '落日暖橘',
+    swatchCss: 'linear-gradient(135deg, #FDE4CC 0%, #F7BFA9 55%, #ECA1A7 100%)',
+    isDark: false,
+  },
+  {
+    id: 'sky-breeze',
+    label: '晴空微藍',
+    swatchCss: 'linear-gradient(135deg, #E0F2FE 0%, #DBEAFE 55%, #E0E7FF 100%)',
+    isDark: false,
+  },
+  {
+    id: 'mint-sage',
+    label: '森系薄荷',
+    swatchCss: 'linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 55%, #DDF4F7 100%)',
+    isDark: false,
+  },
+  {
+    id: 'lavender-mist',
+    label: '柔霧薰衣草',
+    swatchCss: 'linear-gradient(135deg, #F3E8FF 0%, #FCE7F3 55%, #FFF1F2 100%)',
+    isDark: false,
+  },
+  {
+    id: 'kraft-journal',
+    label: '牛皮手帳',
+    swatchCss: 'linear-gradient(135deg, #E3CFAF 0%, #CEB38B 100%)',
+    isDark: false,
+  },
+  {
+    id: 'film-strip',
+    label: '復古菲林',
+    swatchCss: 'repeating-linear-gradient(90deg, #17191E 0 12px, #2B2F3A 12px 16px)',
+    isDark: true,
+  },
+  {
+    id: 'linen-dots',
+    label: '波點相簿',
+    swatchCss: 'radial-gradient(#D4C8B8 1.4px, #FAF7F2 1.4px) 0 0 / 8px 8px',
+    isDark: false,
+  },
+];
 
 export const FONT_FAMILY_MAP: Record<CaptionFont, string> = {
   sans: '"Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif',

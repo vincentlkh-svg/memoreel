@@ -250,6 +250,15 @@ export const Timeline: React.FC<TimelineProps> = ({
                         <div className="tl-clip-name">{clip.name}</div>
                         <div className="tl-clip-tags tabular">
                           <span className="tl-tag">{clip.duration.toFixed(1)}s</span>
+                          {clip.collageLayout && clip.collageLayout !== 'single' && (
+                            <span className="tl-tag" title="多圖拼貼片段">
+                              {clip.collageLayout === 'grid-3x3'
+                                ? '9格'
+                                : clip.collageLayout === 'grid-2x2'
+                                  ? '4格'
+                                  : '雙格'}
+                            </span>
+                          )}
                           {clip.caption.text.trim() && (
                             <span className="tl-tag" title="已設定字幕">
                               <Type size={10} />

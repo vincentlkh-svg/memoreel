@@ -227,6 +227,41 @@ export async function ingestMediaFile(
 }
 
 /**
+ * Saves an uploaded photo into IndexedDB without creating a new timeline clip,
+ * used when adding photos directly into a multi-photo collage slot.
+ */
+export async function ingestImageAssetOnly(
+  projectId: string,
+  file: File
+): Promise<{ asset: AssetRecord; thumbDataUrl: string }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error(`拼貼格目前僅支援相片檔案：${file.name}`);
+  }
+  const assetId = generateId('asset');
+  const exif = await extractExifMetadata(file);
+  const locationName = resolveOfflineLocation(exif.gps);
+  const { thumbBlob, dataUrl, width, height } = await createThumbnailFromImage(file);
+  const asset: AssetRecord = {
+    id: assetId,
+    projectId,
+    type: 'image',
+    name: file.name,
+    mimeType: file.type || 'image/jpeg',
+    blob: file,
+    thumbBlob,
+    width,
+    height,
+    takenAt: exif.takenAt,
+    gps: exif.gps,
+    locationName,
+    size: file.size,
+    createdAt: Date.now(),
+  };
+  await saveAsset(asset);
+  return { asset, thumbDataUrl: dataUrl };
+}
+
+/**
  * Creates a ready-to-explore sample memory project showcasing upbeat music,
  * EXIF date & location badges, 9-grid captions, and custom Ken Burns.
  */

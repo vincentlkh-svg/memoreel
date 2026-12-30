@@ -1,13 +1,13 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
-  ArrowLeftRight,
   ArrowRight,
   Calendar,
   Copy,
   Globe,
   MapPin,
   Music,
+  Palette,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import type {
   AudioTrackConfig,
+  BackgroundPreset,
   CaptionAnimation,
   CaptionBgStyle,
   CaptionFont,
@@ -25,14 +26,18 @@ import type {
   ClipItem,
   ColorFilter,
   FitMode,
-  KenBurnsCustomConfig,
-  KenBurnsType,
   SelectionTarget,
   TransitionType,
 } from '../types';
-import { DEFAULT_KEN_BURNS_CUSTOM, normalizeCaptionPosition } from '../types';
-import { clamp, formatDateShort } from '../utils/format';
+import {
+  BACKGROUND_PRESETS,
+  DEFAULT_KEN_BURNS_CUSTOM,
+  normalizeCaptionPosition,
+} from '../types';
+import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
+import { CollageSection } from './CollageSection';
+import { KenBurnsEditor } from './KenBurnsEditor';
 
 interface InspectorPanelProps {
   selection: SelectionTarget;
@@ -45,6 +50,10 @@ interface InspectorPanelProps {
   onMoveClip: (clipId: string, delta: -1 | 1) => void;
   onDeleteClip: (clipId: string) => void;
   onPreviewClipProgress: (clipId: string, progress: number) => void;
+  onUploadCollageImages: (
+    files: FileList | File[]
+  ) => Promise<Array<{ assetId: string; name: string }>>;
+  onApplyBackgroundToAll: (preset: BackgroundPreset) => void;
   onApplyTransitionToAll: (type: TransitionType, duration: number) => void;
   onUpdateAudio: (updater: (audio: AudioTrackConfig) => AudioTrackConfig) => void;
   onRemoveAudio: () => void;
@@ -59,16 +68,6 @@ const TRANSITION_OPTIONS: Array<{ value: TransitionType; label: string }> = [
   { value: 'slide-left', label: '平滑左滑' },
   { value: 'zoom', label: '電影縮放' },
   { value: 'blur', label: '柔和模糊' },
-];
-
-const KEN_BURNS_OPTIONS: Array<{ value: KenBurnsType; label: string }> = [
-  { value: 'auto', label: '自動交替' },
-  { value: 'zoom-in', label: '緩慢推近' },
-  { value: 'zoom-out', label: '緩慢拉遠' },
-  { value: 'pan-left', label: '向左平移' },
-  { value: 'pan-right', label: '向右平移' },
-  { value: 'custom', label: '自訂運鏡' },
-  { value: 'none', label: '靜止' },
 ];
 
 const NINE_GRID_OPTIONS: Array<{ value: CaptionGridPosition; label: string }> = [
@@ -111,6 +110,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onMoveClip,
   onDeleteClip,
   onPreviewClipProgress,
+  onUploadCollageImages,
+  onApplyBackgroundToAll,
   onApplyTransitionToAll,
   onUpdateAudio,
   onRemoveAudio,
@@ -118,7 +119,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onNotify,
 }) => {
   const [resolvingLocId, setResolvingLocId] = useState<string | null>(null);
-  const kbPadRef = useRef<HTMLDivElement | null>(null);
 
   // 1. Audio Inspector
   if (selection?.kind === 'audio' && audioTrack) {
@@ -359,47 +359,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const gridPos = normalizeCaptionPosition(clip.caption.position);
       const offsetX = clip.caption.offsetX ?? 0;
       const offsetY = clip.caption.offsetY ?? 0;
-      const kbCustom: KenBurnsCustomConfig = clip.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM;
-
-      const updateKbCustom = (patch: Partial<KenBurnsCustomConfig>) => {
-        onUpdateClip(clip.id, (c) => ({
-          ...c,
-          kenBurns: 'custom',
-          kenBurnsCustom: {
-            ...(c.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM),
-            ...patch,
-          },
-        }));
-      };
-
-      const startDragKbPoint = (e: React.PointerEvent, point: 'start' | 'end') => {
-        e.stopPropagation();
-        e.preventDefault();
-        const pad = kbPadRef.current;
-        if (!pad) return;
-
-        const applyFromEvent = (clientX: number, clientY: number) => {
-          const rect = pad.getBoundingClientRect();
-          const nx = clamp(((clientX - rect.left) / rect.width) * 200 - 100, -100, 100);
-          const ny = clamp(((clientY - rect.top) / rect.height) * 200 - 100, -100, 100);
-          if (point === 'start') {
-            updateKbCustom({ startX: Math.round(nx), startY: Math.round(ny) });
-            onPreviewClipProgress(clip.id, 0.02);
-          } else {
-            updateKbCustom({ endX: Math.round(nx), endY: Math.round(ny) });
-            onPreviewClipProgress(clip.id, 0.98);
-          }
-        };
-
-        applyFromEvent(e.clientX, e.clientY);
-        const onMove = (ev: PointerEvent) => applyFromEvent(ev.clientX, ev.clientY);
-        const onUp = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-        };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      };
+      const isCollage = Boolean(clip.collageLayout && clip.collageLayout !== 'single');
+      const activeBg: BackgroundPreset = clip.backgroundPreset ?? 'warm-paper';
+      const showBgPicker = isCollage || clip.fitMode === 'frame';
 
       const handleOnlineGeocode = async () => {
         if (!clip.gps) return;
@@ -421,17 +383,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         }
       };
 
-      const startPctX = (kbCustom.startX + 100) / 2;
-      const startPctY = (kbCustom.startY + 100) / 2;
-      const endPctX = (kbCustom.endX + 100) / 2;
-      const endPctY = (kbCustom.endY + 100) / 2;
-
       return (
         <aside className="panel panel-right">
           <div className="inspector-header">
             <h3>
               <Sliders size={15} style={{ color: 'var(--accent)' }} />
-              {clip.type === 'video' ? '影片片段設定' : '相片片段設定'}
+              {clip.type === 'video' ? '影片片段設定' : isCollage ? '拼貼片段設定' : '相片片段設定'}
             </h3>
             <div style={{ display: 'flex', gap: 2 }}>
               <button
@@ -473,7 +430,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               {clip.type === 'image' ? (
                 <>
                   <div className="field-label">
-                    <span>相片停留秒數</span>
+                    <span>片段停留秒數</span>
                     <span className="field-value tabular">{clip.duration.toFixed(1)} 秒</span>
                   </div>
                   <input
@@ -539,6 +496,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
 
+            {/* Multi-photo Collage Section (for image clips) */}
+            {clip.type === 'image' && (
+              <CollageSection
+                clip={clip}
+                allClips={clips}
+                thumbUrls={thumbUrls}
+                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
+                onUploadCollageImages={onUploadCollageImages}
+                onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
+              />
+            )}
+
             {/* Video Audio */}
             {clip.type === 'video' && (
               <div className="inspector-section">
@@ -576,6 +545,127 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
               </div>
             )}
+
+            {/* Framing, Preset Backgrounds, Ken Burns & Filter */}
+            <div className="inspector-section">
+              {!isCollage && (
+                <>
+                  <div className="field-label">
+                    <span>畫面適配模式</span>
+                  </div>
+                  <div className="option-grid-3">
+                    {(
+                      [
+                        ['cover', '填滿裁切'],
+                        ['blur', '模糊背景'],
+                        ['frame', '背景相框'],
+                      ] as Array<[FitMode, string]>
+                    ).map(([mode, label]) => (
+                      <button
+                        key={mode}
+                        id={`btn-fit-${mode}`}
+                        className={`option-pill ${clip.fitMode === mode ? 'active' : ''}`}
+                        onClick={() =>
+                          onUpdateClip(clip.id, (c) => ({
+                            ...c,
+                            fitMode: mode,
+                            backgroundPreset: c.backgroundPreset ?? 'warm-paper',
+                          }))
+                        }
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {/* 10 Curated Preset Backgrounds (shown for frame mode or collage mode) */}
+              {showBgPicker && (
+                <div id="panel-bg-presets" style={{ marginTop: isCollage ? 0 : 14 }}>
+                  <div className="field-label">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Palette size={13} />
+                      預設背景樣式
+                    </span>
+                    <button
+                      id="btn-bg-apply-all"
+                      type="button"
+                      className="chip-btn"
+                      style={{ padding: '2px 7px', fontSize: 11 }}
+                      onClick={() => onApplyBackgroundToAll(activeBg)}
+                    >
+                      套用到全部
+                    </button>
+                  </div>
+                  <div className="bg-preset-grid">
+                    {BACKGROUND_PRESETS.map((bg) => (
+                      <button
+                        key={bg.id}
+                        id={`btn-bg-${bg.id}`}
+                        type="button"
+                        className={`bg-preset-item ${activeBg === bg.id ? 'active' : ''}`}
+                        onClick={() =>
+                          onUpdateClip(clip.id, (c) => ({ ...c, backgroundPreset: bg.id }))
+                        }
+                      >
+                        <span
+                          className="bg-preset-swatch"
+                          style={{ background: bg.swatchCss }}
+                        />
+                        <span className="bg-preset-label">{bg.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Single-clip Ken Burns (when not in multi-cell collage mode, where each cell has its own) */}
+              {clip.type === 'image' && !isCollage && (
+                <>
+                  <div className="field-label" style={{ marginTop: 14 }}>
+                    <span>Ken Burns 動態運鏡</span>
+                  </div>
+                  <KenBurnsEditor
+                    idPrefix="kb"
+                    kenBurns={clip.kenBurns}
+                    kenBurnsCustom={clip.kenBurnsCustom}
+                    thumbUrl={thumbUrls[clip.assetId]}
+                    thumbAlt={clip.name}
+                    onChangeType={(nextType) =>
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        kenBurns: nextType,
+                        kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
+                      }))
+                    }
+                    onChangeCustom={(nextCustom) =>
+                      onUpdateClip(clip.id, (c) => ({
+                        ...c,
+                        kenBurns: 'custom',
+                        kenBurnsCustom: nextCustom,
+                      }))
+                    }
+                    onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
+                  />
+                </>
+              )}
+
+              <div className="field-label" style={{ marginTop: 14 }}>
+                <span>單段氛圍濾鏡</span>
+              </div>
+              <div className="option-grid-3">
+                {FILTER_OPTIONS.map((fl) => (
+                  <button
+                    key={fl.value}
+                    className={`option-pill ${clip.filter === fl.value ? 'active' : ''}`}
+                    onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, filter: fl.value }))}
+                  >
+                    {fl.value === 'none' ? '跟隨全域' : fl.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
             {/* Date & Location Metadata */}
             <div className="inspector-section">
@@ -927,317 +1017,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ))}
               </div>
             </div>
-
-            {/* Framing & Ken Burns & Filter */}
-            <div className="inspector-section">
-              <div className="field-label">
-                <span>畫面適配模式</span>
-              </div>
-              <div className="option-grid-3">
-                {(
-                  [
-                    ['cover', '填滿裁切'],
-                    ['blur', '模糊背景'],
-                    ['frame', '留白相框'],
-                  ] as Array<[FitMode, string]>
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    className={`option-pill ${clip.fitMode === mode ? 'active' : ''}`}
-                    onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, fitMode: mode }))}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {clip.type === 'image' && (
-                <>
-                  <div className="field-label" style={{ marginTop: 14 }}>
-                    <span>Ken Burns 動態運鏡</span>
-                  </div>
-                  <div className="option-grid-2">
-                    {KEN_BURNS_OPTIONS.map((kb) => (
-                      <button
-                        key={kb.value}
-                        id={`btn-kb-${kb.value}`}
-                        className={`option-pill ${clip.kenBurns === kb.value ? 'active' : ''}`}
-                        onClick={() =>
-                          onUpdateClip(clip.id, (c) => ({
-                            ...c,
-                            kenBurns: kb.value,
-                            kenBurnsCustom: c.kenBurnsCustom ?? { ...DEFAULT_KEN_BURNS_CUSTOM },
-                          }))
-                        }
-                      >
-                        {kb.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Interactive Custom Ken Burns Path Editor */}
-                  {clip.kenBurns === 'custom' && (
-                    <div className="kb-custom-box" id="panel-kb-custom">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          fontSize: 12,
-                          color: 'var(--text-secondary)',
-                        }}
-                      >
-                        <span>拖拉「起」與「終」設定運鏡路徑</span>
-                        <button
-                          id="btn-kb-swap"
-                          type="button"
-                          className="chip-btn"
-                          style={{ padding: '2px 7px', fontSize: 11 }}
-                          title="對調起點與終點"
-                          onClick={() =>
-                            updateKbCustom({
-                              startScale: kbCustom.endScale,
-                              startX: kbCustom.endX,
-                              startY: kbCustom.endY,
-                              endScale: kbCustom.startScale,
-                              endX: kbCustom.startX,
-                              endY: kbCustom.startY,
-                            })
-                          }
-                        >
-                          <ArrowLeftRight size={10} />
-                          對調
-                        </button>
-                      </div>
-
-                      <div className="kb-pad" ref={kbPadRef}>
-                        {thumbUrls[clip.assetId] && (
-                          <img
-                            className="kb-pad-bg"
-                            src={thumbUrls[clip.assetId]}
-                            alt={clip.name}
-                            draggable={false}
-                          />
-                        )}
-                        <div className="kb-pad-grid" />
-                        <svg className="kb-pad-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-                          <defs>
-                            <marker
-                              id="kb-arrow"
-                              markerWidth="6"
-                              markerHeight="6"
-                              refX="5"
-                              refY="3"
-                              orient="auto"
-                            >
-                              <path d="M0,0 L6,3 L0,6 Z" fill="#FFFFFF" />
-                            </marker>
-                          </defs>
-                          <line
-                            x1={startPctX}
-                            y1={startPctY}
-                            x2={endPctX}
-                            y2={endPctY}
-                            stroke="#FFFFFF"
-                            strokeWidth="1.4"
-                            strokeDasharray="3 2"
-                            markerEnd="url(#kb-arrow)"
-                          />
-                        </svg>
-
-                        <div
-                          className="kb-handle start"
-                          style={{ left: `${startPctX}%`, top: `${startPctY}%` }}
-                          title="拖動設定起始焦點"
-                          onPointerDown={(e) => startDragKbPoint(e, 'start')}
-                        >
-                          起
-                        </div>
-                        <div
-                          className="kb-handle end"
-                          style={{ left: `${endPctX}%`, top: `${endPctY}%` }}
-                          title="拖動設定完結焦點"
-                          onPointerDown={(e) => startDragKbPoint(e, 'end')}
-                        >
-                          終
-                        </div>
-                      </div>
-
-                      {/* Start frame controls */}
-                      <div className="kb-subcard">
-                        <div className="kb-subhead">
-                          <span>
-                            <span className="dot-badge" style={{ background: 'var(--accent)' }} />
-                            起始畫面
-                          </span>
-                          <button
-                            id="btn-kb-preview-start"
-                            type="button"
-                            className="chip-btn"
-                            style={{ padding: '2px 7px', fontSize: 11 }}
-                            onClick={() => onPreviewClipProgress(clip.id, 0.02)}
-                          >
-                            預覽起點
-                          </button>
-                        </div>
-                        <div className="field-label" style={{ marginBottom: 2 }}>
-                          <span style={{ fontWeight: 500, fontSize: 11.5 }}>起始縮放</span>
-                          <span className="field-value tabular">
-                            {kbCustom.startScale.toFixed(2)}x
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          className="range-slider"
-                          min={1}
-                          max={1.8}
-                          step={0.02}
-                          value={kbCustom.startScale}
-                          onChange={(e) => {
-                            updateKbCustom({ startScale: Number(e.target.value) });
-                            onPreviewClipProgress(clip.id, 0.02);
-                          }}
-                        />
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr',
-                            gap: 8,
-                            fontSize: 11,
-                            color: 'var(--text-muted)',
-                          }}
-                          className="tabular"
-                        >
-                          <label>
-                            X: {kbCustom.startX}%
-                            <input
-                              type="range"
-                              className="range-slider"
-                              min={-100}
-                              max={100}
-                              step={5}
-                              value={kbCustom.startX}
-                              onChange={(e) => {
-                                updateKbCustom({ startX: Number(e.target.value) });
-                                onPreviewClipProgress(clip.id, 0.02);
-                              }}
-                            />
-                          </label>
-                          <label>
-                            Y: {kbCustom.startY}%
-                            <input
-                              type="range"
-                              className="range-slider"
-                              min={-100}
-                              max={100}
-                              step={5}
-                              value={kbCustom.startY}
-                              onChange={(e) => {
-                                updateKbCustom({ startY: Number(e.target.value) });
-                                onPreviewClipProgress(clip.id, 0.02);
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-
-                      {/* End frame controls */}
-                      <div className="kb-subcard">
-                        <div className="kb-subhead">
-                          <span>
-                            <span className="dot-badge" style={{ background: 'var(--warm)' }} />
-                            完結畫面
-                          </span>
-                          <button
-                            id="btn-kb-preview-end"
-                            type="button"
-                            className="chip-btn"
-                            style={{ padding: '2px 7px', fontSize: 11 }}
-                            onClick={() => onPreviewClipProgress(clip.id, 0.98)}
-                          >
-                            預覽終點
-                          </button>
-                        </div>
-                        <div className="field-label" style={{ marginBottom: 2 }}>
-                          <span style={{ fontWeight: 500, fontSize: 11.5 }}>完結縮放</span>
-                          <span className="field-value tabular">
-                            {kbCustom.endScale.toFixed(2)}x
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          className="range-slider"
-                          min={1}
-                          max={1.8}
-                          step={0.02}
-                          value={kbCustom.endScale}
-                          onChange={(e) => {
-                            updateKbCustom({ endScale: Number(e.target.value) });
-                            onPreviewClipProgress(clip.id, 0.98);
-                          }}
-                        />
-                        <div
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: '1fr 1fr',
-                            gap: 8,
-                            fontSize: 11,
-                            color: 'var(--text-muted)',
-                          }}
-                          className="tabular"
-                        >
-                          <label>
-                            X: {kbCustom.endX}%
-                            <input
-                              type="range"
-                              className="range-slider"
-                              min={-100}
-                              max={100}
-                              step={5}
-                              value={kbCustom.endX}
-                              onChange={(e) => {
-                                updateKbCustom({ endX: Number(e.target.value) });
-                                onPreviewClipProgress(clip.id, 0.98);
-                              }}
-                            />
-                          </label>
-                          <label>
-                            Y: {kbCustom.endY}%
-                            <input
-                              type="range"
-                              className="range-slider"
-                              min={-100}
-                              max={100}
-                              step={5}
-                              value={kbCustom.endY}
-                              onChange={(e) => {
-                                updateKbCustom({ endY: Number(e.target.value) });
-                                onPreviewClipProgress(clip.id, 0.98);
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-
-              <div className="field-label" style={{ marginTop: 14 }}>
-                <span>單段氛圍濾鏡</span>
-              </div>
-              <div className="option-grid-3">
-                {FILTER_OPTIONS.map((fl) => (
-                  <button
-                    key={fl.value}
-                    className={`option-pill ${clip.filter === fl.value ? 'active' : ''}`}
-                    onClick={() => onUpdateClip(clip.id, (c) => ({ ...c, filter: fl.value }))}
-                  >
-                    {fl.value === 'none' ? '跟隨全域' : fl.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
         </aside>
       );
@@ -1273,8 +1052,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.7 }}>
           <strong style={{ color: 'var(--text-secondary)' }}>快速小貼士：</strong>
-          <br />• 點擊時間軸上任意片段，可調整秒數、裁剪影片、設定九宮格字幕位置與自訂 Ken Burns 運鏡。
-          <br />• 相片如含 GPS 資訊，會自動讀取並顯示拍攝地點。
+          <br />• 點擊時間軸任意相片，可切換單張、左右／上下雙格、四宮格或九宮格拼貼，並為每格設定獨立運鏡。
+          <br />• 選擇「背景相框」或拼貼排版時，可挑選 10 款預設相簿背景。
           <br />• 按鍵盤 <strong>Space</strong> 可快速播放／暫停預覽。
         </div>
       </div>

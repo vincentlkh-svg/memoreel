@@ -4,6 +4,7 @@ import {
   Muxer,
 } from 'mp4-muxer';
 import type { ExportOptions, ExportProgress, ProjectData } from '../types';
+import { getClipAssetIds } from '../types';
 import { getAsset } from '../db/storage';
 import { getCanvasDimensions } from '../utils/format';
 import { computeTimelineLayout, resolveActiveFrame } from '../utils/timeline';
@@ -331,12 +332,19 @@ export async function exportProjectToMp4(
       const t = f / fps;
       const frameState = resolveActiveFrame(layout, t);
       const keepIds = new Set<string>();
-      if (frameState.primary) keepIds.add(frameState.primary.slot.clip.assetId);
-      if (frameState.incoming) keepIds.add(frameState.incoming.slot.clip.assetId);
-
-      // Load and seek active clips
       if (frameState.primary) {
-        const item = await ensureAsset(frameState.primary.slot.clip.assetId);
+        for (const id of getClipAssetIds(frameState.primary.slot.clip)) keepIds.add(id);
+      }
+      if (frameState.incoming) {
+        for (const id of getClipAssetIds(frameState.incoming.slot.clip)) keepIds.add(id);
+      }
+
+      // Load all active single or collage cell assets and seek active videos
+      for (const id of keepIds) {
+        await ensureAsset(id);
+      }
+      if (frameState.primary && frameState.primary.slot.clip.type === 'video') {
+        const item = loaded.get(frameState.primary.slot.clip.assetId);
         if (item?.kind === 'video') {
           await seekVideoExact(
             item.drawable as HTMLVideoElement,
@@ -344,8 +352,8 @@ export async function exportProjectToMp4(
           );
         }
       }
-      if (frameState.incoming) {
-        const item = await ensureAsset(frameState.incoming.slot.clip.assetId);
+      if (frameState.incoming && frameState.incoming.slot.clip.type === 'video') {
+        const item = loaded.get(frameState.incoming.slot.clip.assetId);
         if (item?.kind === 'video') {
           await seekVideoExact(
             item.drawable as HTMLVideoElement,
@@ -354,7 +362,7 @@ export async function exportProjectToMp4(
         }
       }
 
-      if (loaded.size > 4) {
+      if (loaded.size > 24) {
         cleanupUnused(keepIds);
       }
 
@@ -460,17 +468,19 @@ async function exportWithMediaRecorderFallback(
   // Load images/videos on demand
   const loaded = new Map<string, { drawable: DrawableMedia; url: string }>();
   for (const s of layout.slots) {
-    if (loaded.has(s.clip.assetId)) continue;
-    const rec = await getAsset(s.clip.assetId);
-    if (!rec) continue;
-    const url = URL.createObjectURL(rec.blob);
-    if (rec.type === 'image') {
-      const img = await new Promise<HTMLImageElement>((res) => {
-        const el = new Image();
-        el.onload = () => res(el);
-        el.src = url;
-      });
-      loaded.set(s.clip.assetId, { drawable: img, url });
+    for (const aid of getClipAssetIds(s.clip)) {
+      if (loaded.has(aid)) continue;
+      const rec = await getAsset(aid);
+      if (!rec) continue;
+      const url = URL.createObjectURL(rec.blob);
+      if (rec.type === 'image') {
+        const img = await new Promise<HTMLImageElement>((res) => {
+          const el = new Image();
+          el.onload = () => res(el);
+          el.src = url;
+        });
+        loaded.set(aid, { drawable: img, url });
+      }
     }
   }
 

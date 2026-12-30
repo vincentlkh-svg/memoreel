@@ -1,6 +1,8 @@
 import type {
+  BackgroundPreset,
   ClipItem,
   ColorFilter,
+  KenBurnsCustomConfig,
   KenBurnsType,
 } from '../types';
 import {
@@ -36,7 +38,7 @@ function easeInOutSine(t: number): number {
   return -(Math.cos(Math.PI * t) - 1) / 2;
 }
 
-function resolveKenBurns(kb: KenBurnsType, clipIndex: number): Exclude<KenBurnsType, 'auto'> {
+function resolveKenBurns(kb: KenBurnsType, seedIndex: number): Exclude<KenBurnsType, 'auto'> {
   if (kb !== 'auto') return kb;
   const cycle: Array<Exclude<KenBurnsType, 'auto' | 'custom' | 'none'>> = [
     'zoom-in',
@@ -44,7 +46,7 @@ function resolveKenBurns(kb: KenBurnsType, clipIndex: number): Exclude<KenBurnsT
     'zoom-out',
     'pan-left',
   ];
-  return cycle[clipIndex % cycle.length];
+  return cycle[seedIndex % cycle.length];
 }
 
 function wrapTextLines(
@@ -83,7 +85,7 @@ function drawRoundedRect(
   h: number,
   r: number
 ) {
-  const radius = Math.min(r, w / 2, h / 2);
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
   ctx.beginPath();
   ctx.moveTo(x + radius, y);
   ctx.arcTo(x + w, y, x + w, y + h, radius);
@@ -93,9 +95,6 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-/**
- * Draws a crisp vector map-pin icon so location badges render cleanly across all OSes and MP4 export.
- */
 function drawMapPinIcon(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -112,7 +111,6 @@ function drawMapPinIcon(
   ctx.closePath();
   ctx.fill();
 
-  // Inner cutout dot
   ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
   ctx.beginPath();
   ctx.arc(cx, cy - size * 0.12, r * 0.4, 0, Math.PI * 2);
@@ -120,26 +118,176 @@ function drawMapPinIcon(
   ctx.restore();
 }
 
-interface KenBurnsTransform {
-  scale: number;
-  // Normalized focus coordinates (-1..+1): -1 focuses far left/top of image, +1 focuses far right/bottom
-  focusX: number;
-  focusY: number;
-  isCustom: boolean;
+/**
+ * Renders one of the 10 curated Canvas preset backgrounds (shared by Preview & MP4 Export).
+ */
+export function drawPresetBackground(
+  ctx: CanvasRenderingContext2D,
+  preset: BackgroundPreset,
+  width: number,
+  height: number
+) {
+  ctx.save();
+  const refUnit = Math.min(width, height) / 1080;
+
+  switch (preset) {
+    case 'pure-white': {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'soft-charcoal': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#232732');
+      g.addColorStop(1, '#0F1117');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'sunset-glow': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#FDE7D0');
+      g.addColorStop(0.55, '#F7BFA9');
+      g.addColorStop(1, '#E89DA5');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'sky-breeze': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#E0F2FE');
+      g.addColorStop(0.55, '#DBEAFE');
+      g.addColorStop(1, '#E0E7FF');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'mint-sage': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#ECFDF5');
+      g.addColorStop(0.55, '#D1FAE5');
+      g.addColorStop(1, '#DDF4F7');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'lavender-mist': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#F3E8FF');
+      g.addColorStop(0.55, '#FCE7F3');
+      g.addColorStop(1, '#FFF1F2');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'kraft-journal': {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#E5D1B2');
+      g.addColorStop(1, '#CFAF84');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+
+      // Gentle vintage journal vignette
+      const rad = ctx.createRadialGradient(
+        width / 2,
+        height / 2,
+        Math.min(width, height) * 0.25,
+        width / 2,
+        height / 2,
+        Math.max(width, height) * 0.78
+      );
+      rad.addColorStop(0, 'rgba(255,255,255,0.06)');
+      rad.addColorStop(1, 'rgba(92,62,32,0.18)');
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+    case 'film-strip': {
+      ctx.fillStyle = '#14161B';
+      ctx.fillRect(0, 0, width, height);
+
+      const isPortrait = height > width;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      if (isPortrait) {
+        // Sprocket holes along left and right rails
+        const holeW = Math.round(24 * refUnit);
+        const holeH = Math.round(38 * refUnit);
+        const step = Math.round(64 * refUnit);
+        const margin = Math.round(16 * refUnit);
+        const r = Math.round(5 * refUnit);
+        for (let y = Math.round(20 * refUnit); y < height - holeH; y += step) {
+          drawRoundedRect(ctx, margin, y, holeW, holeH, r);
+          ctx.fill();
+          drawRoundedRect(ctx, width - margin - holeW, y, holeW, holeH, r);
+          ctx.fill();
+        }
+      } else {
+        // Sprocket holes along top and bottom rails
+        const holeW = Math.round(38 * refUnit);
+        const holeH = Math.round(24 * refUnit);
+        const step = Math.round(64 * refUnit);
+        const margin = Math.round(16 * refUnit);
+        const r = Math.round(5 * refUnit);
+        for (let x = Math.round(20 * refUnit); x < width - holeW; x += step) {
+          drawRoundedRect(ctx, x, margin, holeW, holeH, r);
+          ctx.fill();
+          drawRoundedRect(ctx, x, height - margin - holeH, holeW, holeH, r);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'linen-dots': {
+      ctx.fillStyle = '#FAF7F2';
+      ctx.fillRect(0, 0, width, height);
+
+      const spacing = Math.max(18, Math.round(44 * refUnit));
+      const dotR = Math.max(1.4, 3.2 * refUnit);
+      ctx.fillStyle = 'rgba(176, 158, 134, 0.34)';
+      for (let y = spacing / 2; y < height; y += spacing) {
+        for (let x = spacing / 2; x < width; x += spacing) {
+          ctx.beginPath();
+          ctx.arc(x, y, dotR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+    case 'warm-paper':
+    default: {
+      const g = ctx.createLinearGradient(0, 0, width, height);
+      g.addColorStop(0, '#FAF7F1');
+      g.addColorStop(1, '#EFE9DC');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, width, height);
+      break;
+    }
+  }
+
+  ctx.restore();
 }
 
-function computeKenBurnsTransform(
-  clip: ClipItem,
-  clipIndex: number,
-  progress: number
+function isDarkBackground(preset?: BackgroundPreset): boolean {
+  return preset === 'soft-charcoal' || preset === 'film-strip';
+}
+
+interface KenBurnsTransform {
+  scale: number;
+  focusX: number;
+  focusY: number;
+}
+
+function computeKenBurnsFromSpec(
+  kb: KenBurnsType,
+  customCfg: KenBurnsCustomConfig | undefined,
+  seedIndex: number,
+  progress: number,
+  isVideo = false
 ): KenBurnsTransform {
-  const kbType =
-    clip.type === 'video' && clip.kenBurns === 'auto'
-      ? 'none'
-      : resolveKenBurns(clip.kenBurns, clipIndex);
+  const kbType = isVideo && kb === 'auto' ? 'none' : resolveKenBurns(kb, seedIndex);
 
   if (kbType === 'custom') {
-    const cfg = clip.kenBurnsCustom ?? DEFAULT_KEN_BURNS_CUSTOM;
+    const cfg = customCfg ?? DEFAULT_KEN_BURNS_CUSTOM;
     const ep = easeInOutSine(clamp(progress, 0, 1));
     const scale = cfg.startScale + (cfg.endScale - cfg.startScale) * ep;
     const focusX = (cfg.startX + (cfg.endX - cfg.startX) * ep) / 100;
@@ -148,29 +296,24 @@ function computeKenBurnsTransform(
       scale: clamp(scale, 1, 2.0),
       focusX: clamp(focusX, -1, 1),
       focusY: clamp(focusY, -1, 1),
-      isCustom: true,
     };
   }
 
   if (kbType === 'zoom-in') {
-    return { scale: 1.0 + 0.11 * progress, focusX: 0, focusY: 0, isCustom: false };
+    return { scale: 1.0 + 0.12 * progress, focusX: 0, focusY: 0 };
   }
   if (kbType === 'zoom-out') {
-    return { scale: 1.11 - 0.11 * progress, focusX: 0, focusY: 0, isCustom: false };
+    return { scale: 1.12 - 0.12 * progress, focusX: 0, focusY: 0 };
   }
   if (kbType === 'pan-left') {
-    return { scale: 1.12, focusX: 0.7 - 1.4 * progress, focusY: 0, isCustom: false };
+    return { scale: 1.14, focusX: 0.72 - 1.44 * progress, focusY: 0 };
   }
   if (kbType === 'pan-right') {
-    return { scale: 1.12, focusX: -0.7 + 1.4 * progress, focusY: 0, isCustom: false };
+    return { scale: 1.14, focusX: -0.72 + 1.44 * progress, focusY: 0 };
   }
-  return { scale: 1, focusX: 0, focusY: 0, isCustom: false };
+  return { scale: 1, focusX: 0, focusY: 0 };
 }
 
-/**
- * Computes image draw rect inside a target box (boxX, boxY, boxW, boxH) with Ken Burns scale & focus
- * safely clamped so no unintended black gaps appear at image edges.
- */
 function computeDrawRect(
   sw: number,
   sh: number,
@@ -185,15 +328,139 @@ function computeDrawRect(
   const drawH = sh * baseScale * kb.scale;
   const maxShiftX = Math.max(0, (drawW - boxW) / 2);
   const maxShiftY = Math.max(0, (drawH - boxH) / 2);
-  // Negative focusX means user wants to look toward the LEFT side of photo -> shift image RIGHT (+maxShiftX)
   const dx = boxX + (boxW - drawW) / 2 - kb.focusX * maxShiftX;
   const dy = boxY + (boxH - drawH) / 2 - kb.focusY * maxShiftY;
   return { dx, dy, drawW, drawH };
 }
 
+function drawCollageClip(
+  ctx: CanvasRenderingContext2D,
+  resolveDrawable: (assetId: string) => DrawableMedia | null,
+  clip: ClipItem,
+  clipIndex: number,
+  filterCss: string,
+  progress: number,
+  width: number,
+  height: number
+) {
+  const preset = clip.backgroundPreset ?? 'warm-paper';
+  drawPresetBackground(ctx, preset, width, height);
+
+  const refUnit = Math.min(width, height) / 1080;
+  const layout = clip.collageLayout ?? 'split-v';
+  let cols = 2;
+  let rows = 1;
+  if (layout === 'split-h') {
+    cols = 1;
+    rows = 2;
+  } else if (layout === 'grid-2x2') {
+    cols = 2;
+    rows = 2;
+  } else if (layout === 'grid-3x3') {
+    cols = 3;
+    rows = 3;
+  }
+
+  const gap = Math.round((clip.collageGap ?? 14) * refUnit);
+  const radius = Math.round((clip.collageRadius ?? 14) * refUnit);
+  const isFilm = preset === 'film-strip';
+  const isPortrait = height > width;
+
+  // Give extra outer padding if film-strip sprockets are visible along edges
+  const outerPadX = isFilm && isPortrait ? Math.max(gap, Math.round(56 * refUnit)) : Math.max(gap, Math.round(20 * refUnit));
+  const outerPadY = isFilm && !isPortrait ? Math.max(gap, Math.round(56 * refUnit)) : Math.max(gap, Math.round(20 * refUnit));
+
+  const gridW = width - outerPadX * 2;
+  const gridH = height - outerPadY * 2;
+  const cellW = (gridW - gap * (cols - 1)) / cols;
+  const cellH = (gridH - gap * (rows - 1)) / rows;
+
+  const darkBg = isDarkBackground(preset);
+  const totalCells = cols * rows;
+
+  for (let i = 0; i < totalCells; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const cx = outerPadX + col * (cellW + gap);
+    const cy = outerPadY + row * (cellH + gap);
+
+    const cellSpec =
+      clip.collageCells?.[i] ??
+      (i === 0
+        ? {
+            assetId: clip.assetId,
+            kenBurns: clip.kenBurns,
+            kenBurnsCustom: clip.kenBurnsCustom,
+            fitMode: 'cover' as const,
+          }
+        : null);
+
+    const media = cellSpec?.assetId ? resolveDrawable(cellSpec.assetId) : null;
+
+    if (media && cellSpec) {
+      // Subtle lift shadow behind each photo tile
+      ctx.save();
+      ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.36)' : 'rgba(15, 23, 42, 0.12)';
+      ctx.shadowBlur = Math.round(18 * refUnit);
+      ctx.shadowOffsetY = Math.round(5 * refUnit);
+      ctx.fillStyle = darkBg ? '#1F242D' : '#FFFFFF';
+      drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
+      ctx.clip();
+
+      const { sw, sh } = getDrawableSize(media);
+      const kb = computeKenBurnsFromSpec(
+        cellSpec.kenBurns ?? 'auto',
+        cellSpec.kenBurnsCustom,
+        clipIndex * 9 + i,
+        progress,
+        false
+      );
+
+      if (cellSpec.fitMode === 'contain') {
+        ctx.fillStyle = darkBg ? '#0F1117' : '#F3F4F6';
+        ctx.fillRect(cx, cy, cellW, cellH);
+        ctx.filter = filterCss;
+        const containScale = Math.min(cellW / sw, cellH / sh);
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, cx, cy, cellW, cellH, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+      } else {
+        ctx.filter = filterCss;
+        const coverScale = Math.max(cellW / sw, cellH / sh);
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, cx, cy, cellW, cellH, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+      }
+      ctx.restore();
+    } else {
+      // Clean empty slot placeholder
+      ctx.save();
+      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)';
+      ctx.strokeStyle = darkBg ? 'rgba(255, 255, 255, 0.18)' : 'rgba(15, 23, 42, 0.16)';
+      ctx.lineWidth = Math.max(1.5, 2.5 * refUnit);
+      ctx.setLineDash([Math.round(10 * refUnit), Math.round(8 * refUnit)]);
+      drawRoundedRect(ctx, cx, cy, cellW, cellH, radius);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.setLineDash([]);
+      const fontSize = Math.max(14, Math.round(30 * refUnit));
+      ctx.font = `600 ${fontSize}px "Inter", "Noto Sans TC", sans-serif`;
+      ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.4)' : 'rgba(15, 23, 42, 0.35)';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+ 格 ${i + 1}`, cx + cellW / 2, cy + cellH / 2);
+      ctx.restore();
+    }
+  }
+}
+
 export function drawSingleClipToCanvas(
   ctx: CanvasRenderingContext2D,
-  media: DrawableMedia | null,
+  resolveDrawable: (assetId: string) => DrawableMedia | null,
   clip: ClipItem,
   clipIndex: number,
   globalFilter: ColorFilter,
@@ -204,81 +471,112 @@ export function drawSingleClipToCanvas(
   captionAlphaMul = 1
 ) {
   ctx.save();
-  ctx.fillStyle = clip.fitMode === 'frame' ? '#F6F4EF' : '#0F1115';
-  ctx.fillRect(0, 0, width, height);
+  const activeFilter = clip.filter !== 'none' ? clip.filter : globalFilter;
+  const filterCss = FILTER_CSS_MAP[activeFilter] ?? 'none';
 
-  if (media) {
-    const { sw, sh } = getDrawableSize(media);
-    const activeFilter = clip.filter !== 'none' ? clip.filter : globalFilter;
-    const filterCss = FILTER_CSS_MAP[activeFilter] ?? 'none';
+  if (clip.collageLayout && clip.collageLayout !== 'single') {
+    drawCollageClip(ctx, resolveDrawable, clip, clipIndex, filterCss, progress, width, height);
+  } else {
+    const media = resolveDrawable(clip.assetId);
+    const preset = clip.backgroundPreset ?? 'warm-paper';
 
-    const kb = computeKenBurnsTransform(clip, clipIndex, progress);
-    const coverScale = Math.max(width / sw, height / sh);
-    const containScale = Math.min(width / sw, height / sh);
-
-    if (clip.fitMode === 'cover') {
-      ctx.save();
-      ctx.filter = filterCss;
-      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, 0, 0, width, height, kb);
-      ctx.drawImage(media, dx, dy, drawW, drawH);
-      ctx.restore();
-    } else if (clip.fitMode === 'blur') {
-      ctx.save();
-      const blurPx = Math.max(14, Math.round(Math.min(width, height) * 0.032));
-      ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.1)`.trim();
-      const bgW = sw * coverScale * 1.12;
-      const bgH = sh * coverScale * 1.12;
-      ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
-      ctx.restore();
-
-      const fgW = sw * containScale;
-      const fgH = sh * containScale;
-      const fgX = (width - fgW) / 2;
-      const fgY = (height - fgH) / 2;
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
-      ctx.shadowBlur = Math.round(Math.min(width, height) * 0.03);
-      ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.01);
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(fgX, fgY, fgW, fgH);
-      ctx.restore();
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(fgX, fgY, fgW, fgH);
-      ctx.clip();
-      ctx.filter = filterCss;
-      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
-      ctx.drawImage(media, dx, dy, drawW, drawH);
-      ctx.restore();
+    if (clip.fitMode === 'frame') {
+      drawPresetBackground(ctx, preset, width, height);
     } else {
-      const pad = Math.round(Math.min(width, height) * 0.065);
-      const availW = width - pad * 2;
-      const availH = height - pad * 2;
-      const frameScale = Math.min(availW / sw, availH / sh);
-      const fgW = sw * frameScale;
-      const fgH = sh * frameScale;
-      const fgX = (width - fgW) / 2;
-      const fgY = (height - fgH) / 2;
-      const radius = Math.round(Math.min(width, height) * 0.014);
+      ctx.fillStyle = '#0F1115';
+      ctx.fillRect(0, 0, width, height);
+    }
 
-      ctx.save();
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
-      ctx.shadowBlur = Math.round(Math.min(width, height) * 0.035);
-      ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.012);
-      ctx.fillStyle = '#FFFFFF';
-      drawRoundedRect(ctx, fgX - 6, fgY - 6, fgW + 12, fgH + 12, radius + 3);
-      ctx.fill();
-      ctx.restore();
+    if (media) {
+      const { sw, sh } = getDrawableSize(media);
+      const kb = computeKenBurnsFromSpec(
+        clip.kenBurns,
+        clip.kenBurnsCustom,
+        clipIndex,
+        progress,
+        clip.type === 'video'
+      );
+      const coverScale = Math.max(width / sw, height / sh);
+      const containScale = Math.min(width / sw, height / sh);
 
-      ctx.save();
-      drawRoundedRect(ctx, fgX, fgY, fgW, fgH, radius);
-      ctx.clip();
-      ctx.filter = filterCss;
-      const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
-      ctx.drawImage(media, dx, dy, drawW, drawH);
-      ctx.restore();
+      if (clip.fitMode === 'cover') {
+        ctx.save();
+        ctx.filter = filterCss;
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, coverScale, 0, 0, width, height, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.restore();
+      } else if (clip.fitMode === 'blur') {
+        ctx.save();
+        const blurPx = Math.max(14, Math.round(Math.min(width, height) * 0.032));
+        ctx.filter = `${filterCss === 'none' ? '' : filterCss + ' '}blur(${blurPx}px) brightness(0.72) saturate(1.1)`.trim();
+        const bgW = sw * coverScale * 1.12;
+        const bgH = sh * coverScale * 1.12;
+        ctx.drawImage(media, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
+        ctx.restore();
+
+        const fgW = sw * containScale;
+        const fgH = sh * containScale;
+        const fgX = (width - fgW) / 2;
+        const fgY = (height - fgH) / 2;
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        ctx.shadowBlur = Math.round(Math.min(width, height) * 0.03);
+        ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.01);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(fgX, fgY, fgW, fgH);
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(fgX, fgY, fgW, fgH);
+        ctx.clip();
+        ctx.filter = filterCss;
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, containScale, fgX, fgY, fgW, fgH, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.restore();
+      } else {
+        // Preset background + gallery mat frame
+        const refUnit = Math.min(width, height) / 1080;
+        const isFilm = preset === 'film-strip';
+        const isPortrait = height > width;
+        const padX = isFilm && isPortrait ? Math.round(74 * refUnit) : Math.round(Math.min(width, height) * 0.07);
+        const padY = isFilm && !isPortrait ? Math.round(74 * refUnit) : Math.round(Math.min(width, height) * 0.07);
+        const availW = width - padX * 2;
+        const availH = height - padY * 2;
+        const frameScale = Math.min(availW / sw, availH / sh);
+        const fgW = sw * frameScale;
+        const fgH = sh * frameScale;
+        const fgX = (width - fgW) / 2;
+        const fgY = (height - fgH) / 2;
+        const radius = Math.round(Math.min(width, height) * 0.014);
+        const darkBg = isDarkBackground(preset);
+        const matBorder = Math.max(4, Math.round(8 * refUnit));
+
+        ctx.save();
+        ctx.shadowColor = darkBg ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
+        ctx.shadowBlur = Math.round(Math.min(width, height) * 0.036);
+        ctx.shadowOffsetY = Math.round(Math.min(width, height) * 0.012);
+        ctx.fillStyle = darkBg ? 'rgba(255, 255, 255, 0.92)' : '#FFFFFF';
+        drawRoundedRect(
+          ctx,
+          fgX - matBorder,
+          fgY - matBorder,
+          fgW + matBorder * 2,
+          fgH + matBorder * 2,
+          radius + 3
+        );
+        ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        drawRoundedRect(ctx, fgX, fgY, fgW, fgH, radius);
+        ctx.clip();
+        ctx.filter = filterCss;
+        const { dx, dy, drawW, drawH } = computeDrawRect(sw, sh, frameScale, fgX, fgY, fgW, fgH, kb);
+        ctx.drawImage(media, dx, dy, drawW, drawH);
+        ctx.restore();
+      }
     }
   }
 
@@ -324,7 +622,6 @@ export function drawSingleClipToCanvas(
       const tw = ctx.measureText(locLabel).width;
       const bw = tw + padX * 2 + iconSize + iconGap;
 
-      // Wrap to second row cleanly on narrow portrait screens if needed
       if (cursorX + bw > width - startX && cursorX > startX) {
         cursorX = startX;
         cursorY += bh + Math.round(10 * refUnit);
@@ -416,7 +713,6 @@ export function drawSingleClipToCanvas(
     const bgW = Math.min(width * 0.9, maxLineWidth + padX * 2);
     const bgH = blockHeight + padY * 2;
 
-    // 9-grid base anchor
     let baseCenterY = height * 0.84;
     if (row === 'top') baseCenterY = height * 0.16;
     else if (row === 'middle') baseCenterY = height * 0.5;
@@ -425,7 +721,6 @@ export function drawSingleClipToCanvas(
     if (col === 'left') baseBgX = marginX;
     else if (col === 'right') baseBgX = width - marginX - bgW;
 
-    // Apply user fine-tune offsets (% of canvas width / height)
     const userDx = ((clip.caption.offsetX ?? 0) / 100) * width;
     const userDy = ((clip.caption.offsetY ?? 0) / 100) * height;
 
@@ -481,9 +776,6 @@ export function drawSingleClipToCanvas(
   ctx.restore();
 }
 
-/**
- * Reusable scratch canvas holder so transitions allocate zero canvases per frame.
- */
 export class FrameCompositor {
   private bufA: HTMLCanvasElement;
   private ctxA: CanvasRenderingContext2D;
@@ -527,7 +819,7 @@ export class FrameCompositor {
     if (!incoming || !transition || transition.type === 'none') {
       drawSingleClipToCanvas(
         ctx,
-        resolveDrawable(primary.slot.clip.assetId),
+        resolveDrawable,
         primary.slot.clip,
         primary.slot.index,
         globalFilter,
@@ -547,7 +839,7 @@ export class FrameCompositor {
     this.ensureSize(width, height);
     drawSingleClipToCanvas(
       this.ctxA,
-      resolveDrawable(primary.slot.clip.assetId),
+      resolveDrawable,
       primary.slot.clip,
       primary.slot.index,
       globalFilter,
@@ -559,7 +851,7 @@ export class FrameCompositor {
     );
     drawSingleClipToCanvas(
       this.ctxB,
-      resolveDrawable(incoming.slot.clip.assetId),
+      resolveDrawable,
       incoming.slot.clip,
       incoming.slot.index,
       globalFilter,

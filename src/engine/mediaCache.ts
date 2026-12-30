@@ -13,7 +13,7 @@ export class MediaSourceCache {
   private cache = new Map<string, LoadedMediaSource>();
   private loading = new Map<string, Promise<LoadedMediaSource | null>>();
   private thumbUrls = new Map<string, string>();
-  private maxActiveItems = 8;
+  private maxActiveItems = 24;
 
   async getThumbUrl(assetId: string): Promise<string | null> {
     if (this.thumbUrls.has(assetId)) {
