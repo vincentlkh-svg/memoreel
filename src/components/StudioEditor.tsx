@@ -876,6 +876,14 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
     onNotify('已將預設背景套用至全部片段');
   };
 
+  const handleApplyCollagePaddingToAll = (padding: number) => {
+    setProject((prev) => ({
+      ...prev,
+      clips: prev.clips.map((c) => ({ ...c, collagePadding: padding })),
+    }));
+    onNotify(`已將四邊留白（${padding}px）套用到所有頁面`);
+  };
+
   const handleUpdateClip = (clipId: string, updater: (clip: ClipItem) => ClipItem) => {
     setProject((prev) => {
       const fallbackDurs: Record<string, number> = {};
@@ -1256,6 +1264,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           onPreviewClipProgress={handlePreviewClipProgress}
           onUploadCollageMedia={handleUploadCollageMedia}
           onApplyBackgroundToAll={handleApplyBackgroundToAll}
+          onApplyCollagePaddingToAll={handleApplyCollagePaddingToAll}
           onApplyTransitionToAll={handleApplyTransitionToAll}
           onUpdateAudio={(updater) =>
             setProject((prev) =>

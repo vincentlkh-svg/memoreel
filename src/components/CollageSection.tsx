@@ -53,6 +53,7 @@ interface CollageSectionProps {
   onUpdateClip: (updater: (clip: ClipItem) => ClipItem) => void;
   onUploadCollageMedia: (files: FileList | File[]) => Promise<UploadedCollageMedia[]>;
   onPreviewProgress: (progress: number) => void;
+  onApplyCollagePaddingToAll: (padding: number) => void;
 }
 
 export const COLLAGE_LAYOUT_OPTIONS: Array<{
@@ -104,6 +105,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
   onUpdateClip,
   onUploadCollageMedia,
   onPreviewProgress,
+  onApplyCollagePaddingToAll,
 }) => {
   const layout: CollageLayout = clip.collageLayout ?? 'single';
   const cellCount = getCollageCellCount(layout);
@@ -1201,6 +1203,20 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
                   );
                 })}
               </div>
+              {allClips.length > 1 && (
+                <button
+                  id="btn-collage-pad-apply-all"
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  style={{ width: '100%', marginTop: 7, fontSize: 11.5, height: 30 }}
+                  onClick={() =>
+                    onApplyCollagePaddingToAll(clip.collagePadding ?? DEFAULT_COLLAGE_PADDING)
+                  }
+                  title="將目前四邊留白數值一併套用到本專案所有頁面"
+                >
+                  一併套用到所有頁面（{clip.collagePadding ?? DEFAULT_COLLAGE_PADDING}px）
+                </button>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

@@ -2,8 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
-  ChevronsDownUp,
-  ChevronsUpDown,
   Clock,
   Copy,
   Crop,
@@ -71,6 +69,7 @@ interface InspectorPanelProps {
   onPreviewClipProgress: (clipId: string, progress: number) => void;
   onUploadCollageMedia: (files: FileList | File[]) => Promise<UploadedCollageMedia[]>;
   onApplyBackgroundToAll: (preset: BackgroundPreset) => void;
+  onApplyCollagePaddingToAll: (padding: number) => void;
   onApplyTransitionToAll: (type: TransitionType, duration: number) => void;
   onUpdateAudio: (updater: (audio: AudioTrackConfig) => AudioTrackConfig) => void;
   onRemoveAudio: () => void;
@@ -113,6 +112,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onPreviewClipProgress,
   onUploadCollageMedia,
   onApplyBackgroundToAll,
+  onApplyCollagePaddingToAll,
   onApplyTransitionToAll,
   onUpdateAudio,
   onRemoveAudio,
@@ -123,13 +123,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [showSingleMediaPicker, setShowSingleMediaPicker] = useState(false);
   const [openSingleCrop, setOpenSingleCrop] = useState(false);
   const singleReplaceFileRef = useRef<HTMLInputElement>(null);
-  const [openSections, setOpenSections] = useState<Record<SectionKey, boolean>>({
-    collage: true,
-    framing: true,
-    caption: false,
-    timing: false,
-    exif: false,
-  });
+  const [activeCategory, setActiveCategory] = useState<SectionKey>('collage');
 
   const projectMediaAssets = useMemo(() => {
     const map = new Map<string, { assetId: string; name: string; mediaType: 'image' | 'video' }>();
@@ -209,22 +203,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
     return map;
   }, [clips, resolvedCellDurs]);
-
-  const toggleSection = (key: SectionKey) => {
-    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const allExpanded = Object.values(openSections).every(Boolean);
-  const toggleAllSections = () => {
-    const next = !allExpanded;
-    setOpenSections({
-      collage: next,
-      framing: next,
-      caption: next,
-      timing: next,
-      exif: next,
-    });
-  };
 
   // 1. Audio Inspector
   if (selection?.kind === 'audio' && audioTrack) {
@@ -567,14 +545,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </h3>
             <div style={{ display: 'flex', gap: 2, alignItems: 'center' }}>
               <button
-                id="btn-inspector-toggle-all"
-                className="btn btn-ghost btn-icon"
-                title={allExpanded ? '全部收起' : '全部展開'}
-                onClick={toggleAllSections}
-              >
-                {allExpanded ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
-              </button>
-              <button
                 className="btn btn-ghost btn-icon"
                 title="往前移"
                 disabled={clipIdx === 0}
@@ -631,35 +601,108 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
           </div>
 
-          <div className="panel-scroll acc-container">
+          {/* Horizontal 5-Category Navigation Tabs */}
+          <div className="inspector-cat-tabs" role="tablist" aria-label="片段設定五大分類">
+            {(
+              [
+                {
+                  key: 'collage' as SectionKey,
+                  label: '拼貼',
+                  title: '拼貼切割與子格',
+                  icon: <LayoutGrid size={14} />,
+                  hasIndicator: isCollage,
+                },
+                {
+                  key: 'framing' as SectionKey,
+                  label: '畫面',
+                  title: '畫面與背景風格',
+                  icon: <Palette size={14} />,
+                  hasIndicator: false,
+                },
+                {
+                  key: 'caption' as SectionKey,
+                  label: '字幕',
+                  title: '回憶字幕 Caption',
+                  icon: <Type size={14} />,
+                  badge: activeCapCount > 0 ? String(activeCapCount) : undefined,
+                  hasIndicator: false,
+                },
+                {
+                  key: 'timing' as SectionKey,
+                  label: !isCollage && clip.type === 'video' ? '裁剪' : '秒數',
+                  title: isCollage
+                    ? '拼貼停留秒數'
+                    : clip.type === 'video'
+                      ? '影片裁剪與原聲'
+                      : '片段停留秒數',
+                  icon: <Clock size={14} />,
+                  hasIndicator: Boolean(isCollage && clip.collageAutoDuration),
+                },
+                {
+                  key: 'exif' as SectionKey,
+                  label: '資訊',
+                  title: '拍攝日期與地點',
+                  icon: <MapPin size={14} />,
+                  hasIndicator: exifParts.length > 0,
+                },
+              ]
+            ).map((tab) => (
+              <button
+                key={tab.key}
+                id={`tab-inspector-${tab.key}`}
+                type="button"
+                role="tab"
+                aria-selected={activeCategory === tab.key}
+                title={tab.title}
+                className={`inspector-cat-tab ${activeCategory === tab.key ? 'active' : ''}`}
+                onClick={() => setActiveCategory(tab.key)}
+              >
+                <span className="inspector-cat-tab-icon">
+                  {tab.icon}
+                  {'badge' in tab && tab.badge ? (
+                    <span className="inspector-cat-badge">{tab.badge}</span>
+                  ) : tab.hasIndicator ? (
+                    <span className="inspector-cat-dot" />
+                  ) : null}
+                </span>
+                <span className="inspector-cat-tab-label">{tab.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="panel-scroll inspector-tab-body" role="tabpanel">
             {/* Category 1: Multi-Photo/Video Collage & Sub-Cells (enabled for BOTH images and videos!) */}
-            <AccordionSection
-              id="acc-section-collage"
-              title="拼貼切割與子格"
-              icon={<LayoutGrid size={14} />}
-              summary={collageLabel}
-              isOpen={openSections.collage}
-              onToggle={() => toggleSection('collage')}
-            >
-              <CollageSection
-                clip={clip}
-                allClips={clips}
-                thumbUrls={thumbUrls}
-                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
-                onUploadCollageMedia={onUploadCollageMedia}
-                onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
-              />
-            </AccordionSection>
+            {activeCategory === 'collage' && (
+              <div id="panel-section-collage">
+                <div className="inspector-tab-heading">
+                  <span className="inspector-tab-heading-title">
+                    <LayoutGrid size={14} style={{ color: 'var(--accent)' }} />
+                    拼貼切割與子格
+                  </span>
+                  <span className="inspector-tab-heading-summary">{collageLabel}</span>
+                </div>
+                <CollageSection
+                  clip={clip}
+                  allClips={clips}
+                  thumbUrls={thumbUrls}
+                  onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
+                  onUploadCollageMedia={onUploadCollageMedia}
+                  onPreviewProgress={(p) => onPreviewClipProgress(clip.id, p)}
+                  onApplyCollagePaddingToAll={onApplyCollagePaddingToAll}
+                />
+              </div>
+            )}
 
             {/* Category 2: Framing, Background, Ken Burns & Filter */}
-            <AccordionSection
-              id="acc-section-framing"
-              title="畫面與背景風格"
-              icon={<Palette size={14} />}
-              summary={framingSummary}
-              isOpen={openSections.framing}
-              onToggle={() => toggleSection('framing')}
-            >
+            {activeCategory === 'framing' && (
+              <div id="panel-section-framing">
+                <div className="inspector-tab-heading">
+                  <span className="inspector-tab-heading-title">
+                    <Palette size={14} style={{ color: 'var(--accent)' }} />
+                    畫面與背景風格
+                  </span>
+                  <span className="inspector-tab-heading-summary">{framingSummary}</span>
+                </div>
               {isCollage ? (
                 <div style={{ marginBottom: 12 }}>
                   <div className="field-label">
@@ -921,38 +964,40 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </button>
                 ))}
               </div>
-            </AccordionSection>
+              </div>
+            )}
 
             {/* Category 3: Multi-Caption & Artistic Styles */}
-            <AccordionSection
-              id="acc-section-caption"
-              title="回憶字幕 Caption"
-              icon={<Type size={14} />}
-              summary={captionSummary}
-              isOpen={openSections.caption}
-              onToggle={() => toggleSection('caption')}
-            >
-              <CaptionEditorSection
-                clip={clip}
-                onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
-              />
-            </AccordionSection>
+            {activeCategory === 'caption' && (
+              <div id="panel-section-caption">
+                <div className="inspector-tab-heading">
+                  <span className="inspector-tab-heading-title">
+                    <Type size={14} style={{ color: 'var(--accent)' }} />
+                    回憶字幕 Caption
+                  </span>
+                  <span className="inspector-tab-heading-summary">{captionSummary}</span>
+                </div>
+                <CaptionEditorSection
+                  clip={clip}
+                  onUpdateClip={(updater) => onUpdateClip(clip.id, updater)}
+                />
+              </div>
+            )}
 
             {/* Category 4: Timing & Video Audio */}
-            <AccordionSection
-              id="acc-section-timing"
-              title={
-                isCollage
-                  ? '拼貼停留秒數'
-                  : clip.type === 'video'
-                    ? '影片裁剪與原聲'
-                    : '片段停留秒數'
-              }
-              icon={<Clock size={14} />}
-              summary={timingSummary}
-              isOpen={openSections.timing}
-              onToggle={() => toggleSection('timing')}
-            >
+            {activeCategory === 'timing' && (
+              <div id="panel-section-timing">
+                <div className="inspector-tab-heading">
+                  <span className="inspector-tab-heading-title">
+                    <Clock size={14} style={{ color: 'var(--accent)' }} />
+                    {isCollage
+                      ? '拼貼停留秒數'
+                      : clip.type === 'video'
+                        ? '影片裁剪與原聲'
+                        : '片段停留秒數'}
+                  </span>
+                  <span className="inspector-tab-heading-summary">{timingSummary}</span>
+                </div>
               {isCollage || clip.type === 'image' ? (
                 <>
                   <div className="field-label">
@@ -1076,10 +1121,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         fontSize: 11.5,
                         color: 'var(--text-muted)',
                         marginTop: 7,
-                        lineHeight: 1.45,
+                        lineHeight: 1.5,
                       }}
                     >
-                      各分割格內的影片裁剪與原聲，請於上方「拼貼切割與子格」逐格設定。
+                      各分割格內的影片裁剪與原聲，請切換至上方{' '}
+                      <button
+                        type="button"
+                        onClick={() => setActiveCategory('collage')}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--accent)',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          fontSize: 'inherit',
+                          textDecoration: 'underline',
+                        }}
+                      >
+                        「拼貼」
+                      </button>{' '}
+                      分頁逐格設定。
                     </div>
                   )}
                 </>
@@ -1192,17 +1254,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   )}
                 </>
               )}
-            </AccordionSection>
+              </div>
+            )}
 
             {/* Category 5: EXIF Date & Location */}
-            <AccordionSection
-              id="acc-section-exif"
-              title="日期與地點"
-              icon={<MapPin size={14} />}
-              summary={exifSummary}
-              isOpen={openSections.exif}
-              onToggle={() => toggleSection('exif')}
-            >
+            {activeCategory === 'exif' && (
+              <div id="panel-section-exif">
+                <div className="inspector-tab-heading">
+                  <span className="inspector-tab-heading-title">
+                    <MapPin size={14} style={{ color: 'var(--accent)' }} />
+                    拍攝日期與地點
+                  </span>
+                  <span className="inspector-tab-heading-summary">{exifSummary}</span>
+                </div>
               <div className="toggle-row">
                 <span style={{ fontSize: 12.5 }}>
                   左上角顯示拍攝日期
@@ -1264,7 +1328,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </button>
                 )}
               </div>
-            </AccordionSection>
+              </div>
+            )}
           </div>
         </aside>
       );
@@ -1300,7 +1365,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.7 }}>
           <strong style={{ color: 'var(--text-secondary)' }}>快速小貼士：</strong>
-          <br />• 點擊時間軸任意相片，可按分類展開拼貼、背景、字幕或運鏡設定。
+          <br />• 點擊時間軸任意片段，可於右側上方五個分類分頁切換拼貼、畫面、字幕、秒數或資訊設定。
           <br />• 拼貼內每一個子格子都可獨立設定運鏡與背景（填滿／模糊／18 款圖案背景）。
           <br />• 按鍵盤 <strong>Space</strong> 可快速播放／暫停預覽。
         </div>
