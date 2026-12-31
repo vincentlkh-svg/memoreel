@@ -8,6 +8,7 @@ import type {
 } from '../types';
 import {
   computeSourceCropRect,
+  DEFAULT_COLLAGE_PADDING,
   DEFAULT_KEN_BURNS_CUSTOM,
   FILTER_CSS_MAP,
   getClipCaptions,
@@ -299,14 +300,18 @@ function drawCollageClip(
   const isFilm = !useBlurBg && preset === 'film-strip';
   const isPortrait = height > width;
 
+  const padSetting = clip.collagePadding ?? DEFAULT_COLLAGE_PADDING;
+  const basePad = Math.round(Math.max(0, padSetting) * refUnit);
+  const filmPad = Math.round(56 * refUnit);
+
   const outerPadX =
-    isFilm && isPortrait
-      ? Math.max(gap, Math.round(56 * refUnit))
-      : Math.max(gap, Math.round(22 * refUnit));
+    isFilm && isPortrait && clip.collagePadding === undefined
+      ? Math.max(basePad, filmPad)
+      : basePad;
   const outerPadY =
-    isFilm && !isPortrait
-      ? Math.max(gap, Math.round(56 * refUnit))
-      : Math.max(gap, Math.round(22 * refUnit));
+    isFilm && !isPortrait && clip.collagePadding === undefined
+      ? Math.max(basePad, filmPad)
+      : basePad;
 
   const gridW = width - outerPadX * 2;
   const gridH = height - outerPadY * 2;

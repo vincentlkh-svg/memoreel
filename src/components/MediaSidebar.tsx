@@ -344,14 +344,19 @@ export const MediaSidebar: React.FC<MediaSidebarProps> = ({
                     <div className="media-item-name">
                       {idx + 1}. {clip.name}
                     </div>
-                    <div className="media-item-meta tabular">
-                      <span>{kindLabel}</span>
-                      <span>·</span>
-                      <span>{clip.duration.toFixed(1)}s</span>
+                    <div
+                      className="media-item-meta tabular"
+                      style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+                    >
+                      <span style={{ flexShrink: 0 }}>{kindLabel}</span>
+                      <span style={{ flexShrink: 0 }}>·</span>
+                      <span style={{ flexShrink: 0 }}>{clip.duration.toFixed(1)}s</span>
                       {clip.takenAt && (
                         <>
-                          <span>·</span>
-                          <span>{formatDateShort(clip.takenAt)}</span>
+                          <span style={{ flexShrink: 0 }}>·</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {formatDateShort(clip.takenAt)}
+                          </span>
                         </>
                       )}
                     </div>

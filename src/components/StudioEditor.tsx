@@ -17,7 +17,7 @@ import type {
   SelectionTarget,
   TransitionType,
 } from '../types';
-import { getClipAssetIds } from '../types';
+import { computeLongestCollageVideoDuration, getClipAssetIds } from '../types';
 import { getAsset, saveAsset, saveProject } from '../db/storage';
 import { MediaSourceCache } from '../engine/mediaCache';
 import { FrameCompositor } from '../engine/renderer';
@@ -877,10 +877,43 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
   };
 
   const handleUpdateClip = (clipId: string, updater: (clip: ClipItem) => ClipItem) => {
-    setProject((prev) => ({
-      ...prev,
-      clips: prev.clips.map((c) => (c.id === clipId ? updater(c) : c)),
-    }));
+    setProject((prev) => {
+      const fallbackDurs: Record<string, number> = {};
+      for (const item of prev.clips) {
+        if (item.type === 'video' && item.sourceDuration && item.sourceDuration > 0) {
+          fallbackDurs[item.assetId] = item.sourceDuration;
+        }
+        if (item.collageCells) {
+          for (const cell of item.collageCells) {
+            if (cell?.assetId && cell.sourceDuration && cell.sourceDuration > 0) {
+              fallbackDurs[cell.assetId] = cell.sourceDuration;
+            }
+          }
+        }
+      }
+      return {
+        ...prev,
+        clips: prev.clips.map((c) => {
+          if (c.id !== clipId) return c;
+          const updated = updater(c);
+          if (
+            updated.collageLayout &&
+            updated.collageLayout !== 'single' &&
+            updated.collageAutoDuration
+          ) {
+            const longest = computeLongestCollageVideoDuration(updated, fallbackDurs);
+            if (longest !== null && Math.abs(updated.duration - longest) > 0.01) {
+              return {
+                ...updated,
+                duration: longest,
+                trimEnd: updated.type === 'image' ? longest : updated.trimEnd,
+              };
+            }
+          }
+          return updated;
+        }),
+      };
+    });
   };
 
   const handleDuplicateClip = (clipId: string) => {
@@ -953,6 +986,7 @@ export const StudioEditor: React.FC<StudioEditorProps> = ({
           ...c,
           duration: newDuration,
           trimEnd: c.type === 'image' ? newDuration : c.trimEnd,
+          collageAutoDuration: isCollage ? false : c.collageAutoDuration,
         };
       }),
     }));

@@ -199,8 +199,10 @@ export interface ClipItem {
   collageLayout?: CollageLayout;
   collageBgMode?: CollageBgMode;
   collageCells?: Array<CollageCell | null>;
+  collagePadding?: number; // outer frame margin on all 4 sides (0..140 on 1080 ref, default 48)
   collageGap?: number;
   collageRadius?: number;
+  collageAutoDuration?: boolean; // when true, auto-sync collage clip duration to longest video cell
   kenBurns: KenBurnsType;
   kenBurnsCustom?: KenBurnsCustomConfig;
   filter: ColorFilter;
@@ -669,4 +671,54 @@ export function computeSourceCropRect(
     sh,
   };
 }
+
+export const DEFAULT_COLLAGE_PADDING = 48;
+
+/**
+ * Computes the longest trimmed duration (in seconds) among all active video
+ * sub-cells inside a collage clip. Returns null if the collage contains no videos.
+ */
+export function computeLongestCollageVideoDuration(
+  clip: ClipItem,
+  fallbackDurations?: Record<string, number>
+): number | null {
+  if (!clip.collageLayout || clip.collageLayout === 'single') return null;
+  const count = getCollageCellCount(clip.collageLayout);
+  const cells = clip.collageCells;
+  if (!cells) {
+    if (clip.type === 'video') {
+      const srcDur = clip.sourceDuration ?? clip.duration;
+      const start = Math.max(0, Math.min(clip.trimStart, Math.max(0, srcDur - 0.5)));
+      const end = Math.min(srcDur, Math.max(start + 0.5, clip.trimEnd));
+      return Math.max(0.5, Number((end - start).toFixed(2)));
+    }
+    return null;
+  }
+
+  let longest: number | null = null;
+  for (let i = 0; i < Math.min(count, cells.length); i++) {
+    const cell = cells[i];
+    if (!cell?.assetId) continue;
+    const isPrimary = i === 0 && cell.assetId === clip.assetId && clip.type === 'video';
+    const isVid = cell.mediaType === 'video' || isPrimary;
+    if (!isVid) continue;
+
+    const srcDur =
+      cell.sourceDuration ??
+      (isPrimary ? clip.sourceDuration ?? clip.duration : undefined) ??
+      fallbackDurations?.[cell.assetId];
+    if (!srcDur || srcDur <= 0) continue;
+
+    const rawStart = cell.trimStart ?? (isPrimary ? clip.trimStart : 0);
+    const effStart = Math.max(0, Math.min(rawStart, Math.max(0, srcDur - 0.5)));
+    const rawEnd = cell.trimEnd ?? (isPrimary ? clip.trimEnd : srcDur);
+    const effEnd = Math.min(srcDur, Math.max(effStart + 0.5, rawEnd));
+    const trimmedLen = Math.max(0.5, Number((effEnd - effStart).toFixed(2)));
+    if (longest === null || trimmedLen > longest) {
+      longest = trimmedLen;
+    }
+  }
+  return longest;
+}
+
 

@@ -27,6 +27,7 @@ import {
 import type { BackgroundPreset, ClipItem, CollageCell, CollageLayout } from '../types';
 import {
   BACKGROUND_PRESETS,
+  DEFAULT_COLLAGE_PADDING,
   DEFAULT_KEN_BURNS_CUSTOM,
   getCollageCellCount,
   isCustomCropActive,
@@ -36,6 +37,7 @@ import { AccordionSection } from './AccordionSection';
 import { BackgroundPicker } from './BackgroundPicker';
 import { KenBurnsEditor, KEN_BURNS_OPTIONS } from './KenBurnsEditor';
 import { MediaCropEditor } from './MediaCropEditor';
+import { NumericInput } from './NumericInput';
 
 export interface UploadedCollageMedia {
   assetId: string;
@@ -210,6 +212,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
         ...c,
         collageLayout: nextLayout,
         collageCells: nextCells,
+        collagePadding: c.collagePadding ?? DEFAULT_COLLAGE_PADDING,
         collageGap: c.collageGap ?? 14,
         collageRadius: c.collageRadius ?? 14,
         backgroundPreset: c.backgroundPreset ?? 'warm-paper',
@@ -446,6 +449,7 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
       ...c,
       duration: targetDur,
       trimEnd: c.type === 'image' ? targetDur : c.trimEnd,
+      collageAutoDuration: false,
     }));
   };
 
@@ -844,7 +848,21 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
                       <div className="field-label" style={{ marginBottom: 2 }}>
                         <span style={{ fontSize: 11, fontWeight: 500 }}>裁剪起點（Trim In）</span>
-                        <span className="field-value tabular">{activeCellTrimStart.toFixed(1)}s</span>
+                        <NumericInput
+                          id="input-cell-trim-start"
+                          value={activeCellTrimStart}
+                          min={0}
+                          max={Math.max(0, Number((activeCellTrimEnd - 0.5).toFixed(2)))}
+                          step={0.1}
+                          decimals={1}
+                          unit="s"
+                          width={50}
+                          ariaLabel="此格影片裁剪起點秒數"
+                          onCommit={(nextStart) => {
+                            updateActiveCellTrim(nextStart, activeCellTrimEnd);
+                            onPreviewProgress(0.005);
+                          }}
+                        />
                       </div>
                       <input
                         id="slider-cell-trim-start"
@@ -863,7 +881,26 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
 
                       <div className="field-label" style={{ marginTop: 6, marginBottom: 2 }}>
                         <span style={{ fontSize: 11, fontWeight: 500 }}>裁剪終點（Trim Out）</span>
-                        <span className="field-value tabular">{activeCellTrimEnd.toFixed(1)}s</span>
+                        <NumericInput
+                          id="input-cell-trim-end"
+                          value={activeCellTrimEnd}
+                          min={Math.min(
+                            activeCellSrcDur,
+                            Number((activeCellTrimStart + 0.5).toFixed(2))
+                          )}
+                          max={activeCellSrcDur}
+                          step={0.1}
+                          decimals={1}
+                          unit="s"
+                          width={50}
+                          ariaLabel="此格影片裁剪終點秒數"
+                          onCommit={(nextEnd) => {
+                            updateActiveCellTrim(activeCellTrimStart, nextEnd);
+                            const span = Math.max(0.1, nextEnd - activeCellTrimStart - 0.06);
+                            const prog = Math.min(0.89, Math.max(0.01, span / Math.max(0.5, clip.duration)));
+                            onPreviewProgress(prog);
+                          }}
+                        />
                       </div>
                       <input
                         id="slider-cell-trim-end"
@@ -1103,16 +1140,69 @@ export const CollageSection: React.FC<CollageSectionProps> = ({
             </AccordionSection>
           )}
 
-          {/* Sub-Accordion 3: Gap & Corner Radius */}
+          {/* Sub-Accordion 3: Outer Margin, Gap & Corner Radius */}
           <AccordionSection
             id="acc-collage-gap-radius"
             variant="sub"
-            title="格距間隙與圓角"
+            title="邊界與間距"
             icon={<SlidersHorizontal size={13} />}
-            summary={`間隙 ${clip.collageGap ?? 14} · 圓角 ${clip.collageRadius ?? 14}`}
+            summary={`留白 ${clip.collagePadding ?? DEFAULT_COLLAGE_PADDING} · 間隙 ${clip.collageGap ?? 14} · 圓角 ${clip.collageRadius ?? 14}`}
             isOpen={openGapRadius}
             onToggle={() => setOpenGapRadius((v) => !v)}
           >
+            <div style={{ marginBottom: 12 }}>
+              <div className="field-label" style={{ marginBottom: 4 }}>
+                <span style={{ fontWeight: 500, fontSize: 11.5 }}>外框留白（上下左右邊界）</span>
+                <NumericInput
+                  id="input-collage-padding"
+                  value={clip.collagePadding ?? DEFAULT_COLLAGE_PADDING}
+                  min={0}
+                  max={140}
+                  step={2}
+                  decimals={0}
+                  unit="px"
+                  width={44}
+                  ariaLabel="拼貼外框留白邊界"
+                  onCommit={(val) => onUpdateClip((c) => ({ ...c, collagePadding: val }))}
+                />
+              </div>
+              <input
+                id="slider-collage-padding"
+                type="range"
+                className="range-slider"
+                min={0}
+                max={140}
+                step={2}
+                value={clip.collagePadding ?? DEFAULT_COLLAGE_PADDING}
+                onChange={(e) =>
+                  onUpdateClip((c) => ({ ...c, collagePadding: Number(e.target.value) }))
+                }
+              />
+              <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginTop: 6 }}>
+                {[
+                  { label: '無留白 0', value: 0 },
+                  { label: `預設 ${DEFAULT_COLLAGE_PADDING}`, value: DEFAULT_COLLAGE_PADDING },
+                  { label: '寬邊 88', value: 88 },
+                ].map((preset) => {
+                  const curPad = clip.collagePadding ?? DEFAULT_COLLAGE_PADDING;
+                  const active = curPad === preset.value;
+                  return (
+                    <button
+                      key={preset.value}
+                      id={`btn-collage-pad-${preset.value}`}
+                      type="button"
+                      className={`chip-btn ${active ? 'active' : ''}`}
+                      onClick={() =>
+                        onUpdateClip((c) => ({ ...c, collagePadding: preset.value }))
+                      }
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <div className="field-label" style={{ marginBottom: 3 }}>

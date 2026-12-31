@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -34,11 +34,13 @@ import type {
 } from '../types';
 import {
   BACKGROUND_PRESETS,
+  computeLongestCollageVideoDuration,
   DEFAULT_KEN_BURNS_CUSTOM,
   getActiveCaptionCount,
   getClipDisplayLabel,
   isCustomCropActive,
 } from '../types';
+import { getAsset } from '../db/storage';
 import { formatDateShort } from '../utils/format';
 import { reverseGeocodeOnline } from '../utils/location';
 import { AccordionSection } from './AccordionSection';
@@ -51,6 +53,7 @@ import {
 } from './CollageSection';
 import { KenBurnsEditor } from './KenBurnsEditor';
 import { MediaCropEditor } from './MediaCropEditor';
+import { NumericInput } from './NumericInput';
 
 interface InspectorPanelProps {
   selection: SelectionTarget;
@@ -148,6 +151,64 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     }
     return Array.from(map.values());
   }, [clips]);
+
+  const [resolvedCellDurs, setResolvedCellDurs] = useState<Record<string, number>>({});
+
+  const selectedClip = useMemo(
+    () => (selection?.kind === 'clip' ? clips.find((c) => c.id === selection.clipId) ?? null : null),
+    [selection, clips]
+  );
+
+  useEffect(() => {
+    if (!selectedClip || !selectedClip.collageLayout || selectedClip.collageLayout === 'single') {
+      return;
+    }
+    const missingIds: string[] = [];
+    for (const cell of selectedClip.collageCells ?? []) {
+      if (
+        cell?.assetId &&
+        cell.mediaType === 'video' &&
+        !cell.sourceDuration &&
+        resolvedCellDurs[cell.assetId] === undefined
+      ) {
+        missingIds.push(cell.assetId);
+      }
+    }
+    if (missingIds.length === 0) return;
+    let cancelled = false;
+    Promise.all(missingIds.map((id) => getAsset(id))).then((assets) => {
+      if (cancelled) return;
+      const nextEntries: Record<string, number> = {};
+      for (const a of assets) {
+        if (a?.id && a.duration && a.duration > 0) {
+          nextEntries[a.id] = a.duration;
+        }
+      }
+      if (Object.keys(nextEntries).length > 0) {
+        setResolvedCellDurs((prev) => ({ ...prev, ...nextEntries }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedClip, resolvedCellDurs]);
+
+  const fallbackVideoDurs = useMemo(() => {
+    const map: Record<string, number> = { ...resolvedCellDurs };
+    for (const item of clips) {
+      if (item.type === 'video' && item.sourceDuration && item.sourceDuration > 0) {
+        map[item.assetId] = item.sourceDuration;
+      }
+      if (item.collageCells) {
+        for (const cell of item.collageCells) {
+          if (cell?.assetId && cell.sourceDuration && cell.sourceDuration > 0) {
+            map[cell.assetId] = cell.sourceDuration;
+          }
+        }
+      }
+    }
+    return map;
+  }, [clips, resolvedCellDurs]);
 
   const toggleSection = (key: SectionKey) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -422,11 +483,54 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       const activeCapCount = getActiveCaptionCount(clip);
       const captionSummary = activeCapCount > 0 ? `${activeCapCount} 組字幕` : '未設定';
 
+      const longestCollageVideoDur = isCollage
+        ? computeLongestCollageVideoDuration(clip, fallbackVideoDurs)
+        : null;
+
       const timingSummary = isCollage
-        ? `${clip.duration.toFixed(1)} 秒`
+        ? clip.collageAutoDuration && longestCollageVideoDur !== null
+          ? `${clip.duration.toFixed(1)} 秒 · 自動最長`
+          : `${clip.duration.toFixed(1)} 秒`
         : clip.type === 'video'
           ? `${clip.duration.toFixed(1)}s · ${clip.muted ? '靜音' : '有聲'}`
           : `${clip.duration.toFixed(1)} 秒`;
+
+      const applyVideoTrimStart = (rawStart: number) => {
+        onUpdateClip(clip.id, (c) => {
+          const maxStart = Math.max(0, Number((c.trimEnd - 0.5).toFixed(2)));
+          const start = Number(Math.max(0, Math.min(rawStart, maxStart)).toFixed(2));
+          const nextCells = c.collageCells?.map((cell, i) =>
+            i === 0 && cell && cell.assetId === c.assetId
+              ? { ...cell, trimStart: start }
+              : cell
+          );
+          return {
+            ...c,
+            trimStart: start,
+            duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
+            collageCells: nextCells,
+          };
+        });
+      };
+
+      const applyVideoTrimEnd = (rawEnd: number) => {
+        onUpdateClip(clip.id, (c) => {
+          const clipSrcDur = c.sourceDuration ?? c.duration;
+          const minEnd = Math.min(clipSrcDur, Number((c.trimStart + 0.5).toFixed(2)));
+          const end = Number(Math.max(minEnd, Math.min(rawEnd, clipSrcDur)).toFixed(2));
+          const nextCells = c.collageCells?.map((cell, i) =>
+            i === 0 && cell && cell.assetId === c.assetId
+              ? { ...cell, trimEnd: end }
+              : cell
+          );
+          return {
+            ...c,
+            trimEnd: end,
+            duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
+            collageCells: nextCells,
+          };
+        });
+      };
 
       const exifParts: string[] = [];
       if (clip.caption.showDateBadge && clip.takenAt) exifParts.push(formatDateShort(clip.takenAt));
@@ -853,9 +957,28 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <>
                   <div className="field-label">
                     <span>{isCollage ? '拼貼總停留秒數' : '片段停留秒數'}</span>
-                    <span className="field-value tabular">{clip.duration.toFixed(1)} 秒</span>
+                    <NumericInput
+                      id="input-clip-duration"
+                      value={clip.duration}
+                      min={0.5}
+                      max={600}
+                      step={0.1}
+                      decimals={1}
+                      unit="秒"
+                      width={54}
+                      ariaLabel={isCollage ? '拼貼總停留秒數' : '片段停留秒數'}
+                      onCommit={(d) =>
+                        onUpdateClip(clip.id, (c) => ({
+                          ...c,
+                          duration: d,
+                          trimEnd: c.type === 'image' ? d : c.trimEnd,
+                          collageAutoDuration: false,
+                        }))
+                      }
+                    />
                   </div>
                   <input
+                    id="slider-clip-duration"
                     type="range"
                     className="range-slider"
                     min={0.5}
@@ -868,9 +991,85 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         ...c,
                         duration: d,
                         trimEnd: c.type === 'image' ? d : c.trimEnd,
+                        collageAutoDuration: false,
                       }));
                     }}
                   />
+                  {isCollage && longestCollageVideoDur !== null && (
+                    <div
+                      id="panel-collage-auto-duration"
+                      style={{
+                        marginTop: 10,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: 'var(--bg-app)',
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div className="toggle-row" style={{ marginBottom: 0 }}>
+                        <span style={{ fontSize: 12, fontWeight: 500 }}>
+                          自動採用最長影片秒數
+                        </span>
+                        <button
+                          id="toggle-collage-auto-duration"
+                          type="button"
+                          className={`switch ${clip.collageAutoDuration ? 'on' : ''}`}
+                          onClick={() => {
+                            const nextAuto = !clip.collageAutoDuration;
+                            onUpdateClip(clip.id, (c) => {
+                              if (!nextAuto) {
+                                return { ...c, collageAutoDuration: false };
+                              }
+                              const hydratedCells = c.collageCells?.map((cell) =>
+                                cell && !cell.sourceDuration && fallbackVideoDurs[cell.assetId]
+                                  ? { ...cell, sourceDuration: fallbackVideoDurs[cell.assetId] }
+                                  : cell
+                              );
+                              return {
+                                ...c,
+                                collageCells: hydratedCells ?? c.collageCells,
+                                collageAutoDuration: true,
+                                duration: longestCollageVideoDur,
+                                trimEnd: c.type === 'image' ? longestCollageVideoDur : c.trimEnd,
+                              };
+                            });
+                          }}
+                          aria-label="自動採用最長影片秒數"
+                        />
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                          目前最長影片格：{longestCollageVideoDur.toFixed(1)} 秒
+                        </span>
+                        <button
+                          id="btn-collage-apply-longest"
+                          type="button"
+                          className="chip-btn"
+                          onClick={() =>
+                            onUpdateClip(clip.id, (c) => ({
+                              ...c,
+                              duration: longestCollageVideoDur,
+                              trimEnd: c.type === 'image' ? longestCollageVideoDur : c.trimEnd,
+                            }))
+                          }
+                          title="立即將拼貼總停留秒數設為所有分割格中最長影片的秒數"
+                        >
+                          套用最長秒數（{longestCollageVideoDur.toFixed(1)}s）
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {isCollage && (
                     <div
                       style={{
@@ -888,60 +1087,54 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <>
                   <div className="field-label">
                     <span>影片裁剪起點（Trim In）</span>
-                    <span className="field-value tabular">{clip.trimStart.toFixed(1)}s</span>
+                    <NumericInput
+                      id="input-video-trim-start"
+                      value={clip.trimStart}
+                      min={0}
+                      max={Math.max(0, Number((clip.trimEnd - 0.5).toFixed(2)))}
+                      step={0.1}
+                      decimals={1}
+                      unit="s"
+                      width={52}
+                      ariaLabel="影片裁剪起點秒數"
+                      onCommit={applyVideoTrimStart}
+                    />
                   </div>
                   <input
+                    id="slider-video-trim-start"
                     type="range"
                     className="range-slider"
                     min={0}
                     max={Math.max(0, clip.trimEnd - 0.5)}
                     step={0.1}
                     value={clip.trimStart}
-                    onChange={(e) => {
-                      const start = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => {
-                        const nextCells = c.collageCells?.map((cell, i) =>
-                          i === 0 && cell && cell.assetId === c.assetId
-                            ? { ...cell, trimStart: start }
-                            : cell
-                        );
-                        return {
-                          ...c,
-                          trimStart: start,
-                          duration: Math.max(0.5, Number((c.trimEnd - start).toFixed(2))),
-                          collageCells: nextCells,
-                        };
-                      });
-                    }}
+                    onChange={(e) => applyVideoTrimStart(Number(e.target.value))}
                   />
 
                   <div className="field-label" style={{ marginTop: 10 }}>
                     <span>影片裁剪終點（Trim Out）</span>
-                    <span className="field-value tabular">{clip.trimEnd.toFixed(1)}s</span>
+                    <NumericInput
+                      id="input-video-trim-end"
+                      value={clip.trimEnd}
+                      min={Math.min(srcDur, Number((clip.trimStart + 0.5).toFixed(2)))}
+                      max={srcDur}
+                      step={0.1}
+                      decimals={1}
+                      unit="s"
+                      width={52}
+                      ariaLabel="影片裁剪終點秒數"
+                      onCommit={applyVideoTrimEnd}
+                    />
                   </div>
                   <input
+                    id="slider-video-trim-end"
                     type="range"
                     className="range-slider"
                     min={Math.min(srcDur, clip.trimStart + 0.5)}
                     max={srcDur}
                     step={0.1}
                     value={clip.trimEnd}
-                    onChange={(e) => {
-                      const end = Number(e.target.value);
-                      onUpdateClip(clip.id, (c) => {
-                        const nextCells = c.collageCells?.map((cell, i) =>
-                          i === 0 && cell && cell.assetId === c.assetId
-                            ? { ...cell, trimEnd: end }
-                            : cell
-                        );
-                        return {
-                          ...c,
-                          trimEnd: end,
-                          duration: Math.max(0.5, Number((end - c.trimStart).toFixed(2))),
-                          collageCells: nextCells,
-                        };
-                      });
-                    }}
+                    onChange={(e) => applyVideoTrimEnd(Number(e.target.value))}
                   />
                   <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, marginBottom: 12 }}>
                     已選片段長度：{clip.duration.toFixed(1)} 秒（原片 {srcDur.toFixed(1)} 秒）
